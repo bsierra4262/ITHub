@@ -13,6 +13,10 @@ export const TIPOS_FACTURA: readonly TipoFactura[] = [
   'ND_A',
   'ND_B',
   'ND_E',
+  'NC_MIPYME_A',
+  'NC_MIPYME_B',
+  'ND_MIPYME_A',
+  'ND_MIPYME_B',
 ] as const;
 
 const CUIT_REGEX = /^(\d{2}-\d{8}-\d|\d{11})$/;

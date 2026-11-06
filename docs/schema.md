@@ -62,7 +62,7 @@ Operadores del sistema. Roles fijos: `admin`, `cobranzas`, `ventas`, `visualizad
 | `deleted_at` | `datetime` | SÍ | idx (soft delete) |
 
 **Tipos de factura (enum compartido con `facturas_venta.tipo`):**
-`A`, `B`, `E`, `CREDITO_MIPYME_A`, `CREDITO_MIPYME_B`, `NC_A`, `NC_B`, `NC_E`, `ND_A`, `ND_B`, `ND_E`.
+`A`, `B`, `E`, `CREDITO_MIPYME_A`, `CREDITO_MIPYME_B`, `NC_A`, `NC_B`, `NC_E`, `ND_A`, `ND_B`, `ND_E`, `NC_MIPYME_A`, `NC_MIPYME_B`, `ND_MIPYME_A`, `ND_MIPYME_B`.
 
 ---
 

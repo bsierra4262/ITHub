@@ -62,6 +62,8 @@ final class FacturaVenta extends Model
         'CREDITO_MIPYME_A', 'CREDITO_MIPYME_B',
         'NC_A', 'NC_B', 'NC_E',
         'ND_A', 'ND_B', 'ND_E',
+        'NC_MIPYME_A', 'NC_MIPYME_B',
+        'ND_MIPYME_A', 'ND_MIPYME_B',
     ];
 
     public const MONEDAS = ['ARS', 'USD'];

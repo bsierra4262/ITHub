@@ -9,7 +9,11 @@ export type TipoFactura =
   | 'NC_E'
   | 'ND_A'
   | 'ND_B'
-  | 'ND_E';
+  | 'ND_E'
+  | 'NC_MIPYME_A'
+  | 'NC_MIPYME_B'
+  | 'ND_MIPYME_A'
+  | 'ND_MIPYME_B';
 
 export type Moneda = 'ARS' | 'USD';
 

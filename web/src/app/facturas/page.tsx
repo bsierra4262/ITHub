@@ -13,6 +13,7 @@ import { useFacturas, type FacturasFilters } from '@/hooks/useFacturas';
 import { useAuthStore } from '@/stores/auth';
 import { api, apiErrorMessage } from '@/lib/api';
 import { money, date } from '@/lib/format';
+import { TIPOS_FACTURA } from '@/lib/cliente-schema';
 
 export default function FacturasPage() {
   const [filters, setFilters] = useState<FacturasFilters>({ page: 1, per_page: 25 });
@@ -128,7 +129,7 @@ export default function FacturasPage() {
             onChange={(e) => setFilter({ tipo: e.target.value || undefined })}
           >
             <option value="">Todos los tipos</option>
-            {['A', 'B', 'E', 'CREDITO_MIPYME_A', 'CREDITO_MIPYME_B', 'NC_A', 'NC_B', 'NC_E', 'ND_A', 'ND_B', 'ND_E'].map(
+            {TIPOS_FACTURA.map(
               (t) => (
                 <option key={t} value={t}>
                   {t.replace(/_/g, ' ')}
