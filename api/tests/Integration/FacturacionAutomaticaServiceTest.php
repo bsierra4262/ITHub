@@ -244,6 +244,24 @@ final class FacturacionAutomaticaServiceTest extends DatabaseTestCase
         self::assertSame((int) date('n', $tsAyer), $fAyer->numero_mes);
     }
 
+    public function testRenderizaMesAnteriorYNumeroDeCuota(): void
+    {
+        $servicioId = $this->crearServicio($this->clienteId, $this->userId, [
+            'fecha_inicio' => $this->fecha(-1),
+            'template_factura' => 'Mes {MES_ANTERIOR} {ANIO_MES_ANTERIOR} - cuota {NUMERO_CUOTA} de {TOTAL_CUOTAS}',
+        ]);
+        $cuotaId = $this->crearCuota($servicioId, 3, $this->fecha(0), ['total_cuotas' => 12]);
+
+        $this->cron->procesar();
+
+        $primeroDelMes = new \DateTimeImmutable($this->fecha(0));
+        $anterior = $primeroDelMes->modify('first day of this month')->modify('-1 month');
+        self::assertSame(
+            sprintf('Mes %s %s - cuota 3 de 12', self::MESES[(int) $anterior->format('n')], $anterior->format('Y')),
+            FacturaVenta::where('servicio_cuota_id', $cuotaId)->first()->detalle_factura,
+        );
+    }
+
     public function testLaPosicionEnElCicloSeReiniciaConUnAjusteAplicado(): void
     {
         $servicioId = $this->crearServicio($this->clienteId, $this->userId, [

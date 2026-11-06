@@ -256,7 +256,8 @@ function ResumenTab({ servicio }: { servicio: NonNullable<ReturnType<typeof useS
           </pre>
           <p className="mt-2 text-xs text-neutral-500">
             Se aplica como detalle al facturar cada cuota. Placeholders: {'{MES_NOMBRE}'}, {'{ANIO}'},
-            {' '}{'{NUMERO_MES}'}, {'{NUMERO_MES_DESDE_TARIFA}'}, y {'{INPUT:nombre:default}'} para
+            {' '}{'{NUMERO_MES}'}, {'{MES_ANTERIOR}'}, {'{ANIO_MES_ANTERIOR}'}, {'{POS_EN_CICLO}'},
+            {' '}{'{TOTAL_CICLO}'}, {'{NUMERO_CUOTA}'}, {'{TOTAL_CUOTAS}'}, y {'{INPUT:nombre:default}'} para
             valores que se cargan manualmente al facturar.
           </p>
         </Card>

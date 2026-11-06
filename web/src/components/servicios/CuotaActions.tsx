@@ -289,6 +289,8 @@ function FacturarCuotaModal({ open, servicio, cuota, onClose, onDone }: Facturar
       inputs,
       posEnCiclo: pos,
       totalCiclo: total,
+      numeroCuota: cuota.numero_cuota,
+      totalCuotas: cuota.total_cuotas ?? null,
     });
   }, [template, cuota.fecha_prevista, fechaFactura, inputs, servicio]);
 

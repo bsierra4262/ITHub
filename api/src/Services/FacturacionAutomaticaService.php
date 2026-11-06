@@ -29,8 +29,14 @@ use Psr\Log\LoggerInterface;
  *  - detalle_factura: render del template del servicio si tiene; sino,
  *    fallback "Nombre servicio — Etiqueta cuota".
  *
- * El template se renderiza con los placeholders fijos automaticamente
- * ({MES_NOMBRE}, {ANIO}, etc). Los placeholders manuales {INPUT:...}
+ * El template se renderiza con los placeholders fijos automaticamente:
+ *  {MES_NOMBRE} {ANIO} {NUMERO_MES}        mes/anio de la fecha prevista de la cuota
+ *  {MES_ANTERIOR} {ANIO_MES_ANTERIOR}      mes anterior a la fecha prevista (servicios
+ *                                          que facturan a mes vencido: la cuota del 1/12
+ *                                          cubre noviembre)
+ *  {POS_EN_CICLO} {TOTAL_CICLO}            posicion dentro del ciclo de tarifa
+ *  {NUMERO_CUOTA} {TOTAL_CUOTAS}           numero de cuota / total (vacio si indefinido)
+ * Los placeholders manuales {INPUT:...}
  * NO se reemplazan acá (eso requiere intervención humana) — quedan
  * literalmente en el detalle para que el admin los complete cuando
  * marca la factura como enviada.
@@ -226,6 +232,9 @@ final class FacturacionAutomaticaService
         $mes = (int) $fecha->format('n');
         $anio = (int) $fecha->format('Y');
         $mesNombre = self::MESES_ES[$mes] ?? '';
+        $fechaAnterior = $fecha->modify('first day of this month')->modify('-1 month');
+        $mesAnteriorNombre = self::MESES_ES[(int) $fechaAnterior->format('n')] ?? '';
+        $anioMesAnterior = (int) $fechaAnterior->format('Y');
 
         $posEnCiclo = $this->cuotasDesdeUltimaTarifa($servicio, $cuota);
         $totalCiclo = $servicio->frecuencia_ajuste_meses !== null
@@ -240,6 +249,10 @@ final class FacturacionAutomaticaService
             '{NUMERO_MES_DESDE_TARIFA}' => (string) $posEnCiclo,
             '{POS_EN_CICLO}' => (string) $posEnCiclo,
             '{TOTAL_CICLO}' => $totalCiclo !== null ? (string) $totalCiclo : '',
+            '{MES_ANTERIOR}' => $mesAnteriorNombre,
+            '{ANIO_MES_ANTERIOR}' => (string) $anioMesAnterior,
+            '{NUMERO_CUOTA}' => (string) $cuota->numero_cuota,
+            '{TOTAL_CUOTAS}' => $cuota->total_cuotas !== null ? (string) $cuota->total_cuotas : '',
         ]);
 
         // {INPUT:nombre:default} → reemplazamos con su default. El admin

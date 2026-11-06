@@ -375,7 +375,7 @@ export function ServicioForm({ onSubmit, onCancel, defaultClienteId, draftKey }:
         </h3>
         <Field
           label="Detalle automático para cada cuota"
-          hint="Placeholders: {MES_NOMBRE}, {ANIO}, {NUMERO_MES}, {NUMERO_MES_DESDE_TARIFA}, y {INPUT:nombre:default} para inputs manuales al facturar."
+          hint="Placeholders: {MES_NOMBRE}, {ANIO}, {NUMERO_MES}, {MES_ANTERIOR}, {ANIO_MES_ANTERIOR} (mes vencido), {POS_EN_CICLO}, {TOTAL_CICLO}, {NUMERO_CUOTA}, {TOTAL_CUOTAS}, y {INPUT:nombre:default} para inputs manuales al facturar."
           error={errors.template_factura?.message}
         >
           <Controller

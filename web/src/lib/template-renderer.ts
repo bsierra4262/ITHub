@@ -6,6 +6,10 @@
  *  - {ANIO}                    → "2026"
  *  - {NUMERO_MES}              → "6"
  *  - {NUMERO_MES_DESDE_TARIFA} → cuotas con esta misma tarifa desde el último ajuste
+ *  - {MES_ANTERIOR}            → "Mayo" (mes anterior a la fecha de la cuota; servicios a mes vencido)
+ *  - {ANIO_MES_ANTERIOR}       → "2026"
+ *  - {NUMERO_CUOTA}            → "3"  (numero_cuota)
+ *  - {TOTAL_CUOTAS}            → "12" (total_cuotas; vacío si el servicio es indefinido)
  *
  * Placeholders manuales (el usuario los completa al facturar):
  *  - {INPUT:nombre:default}    → input editable, p.ej. "{INPUT:horas_extra:0}"
@@ -33,6 +37,10 @@ export interface TemplateContext {
   posEnCiclo?: number;
   /** Total de cuotas del ciclo de tarifa = servicios.frecuencia_ajuste_meses. Null si el servicio no tiene ajustes programados. */
   totalCiclo?: number | null;
+  /** Número de cuota (servicio_cuotas.numero_cuota). */
+  numeroCuota?: number;
+  /** Total de cuotas (servicio_cuotas.total_cuotas); null en mantenimientos indefinidos. */
+  totalCuotas?: number | null;
   /** Valores de placeholders manuales: nombre → valor ingresado por el usuario. */
   inputs?: Record<string, string>;
   /** Si es true, los {INPUT:nombre:default} se reemplazan por su default (modo cron). Si false, requieren valor en `inputs`. */
@@ -76,6 +84,12 @@ export function renderTemplate(template: string, ctx: TemplateContext): string {
   const mes = fecha.getMonth() + 1;
   const anio = fecha.getFullYear();
   const mesNombre = MESES_ES[fecha.getMonth()] ?? '';
+  const anterior = new Date(fecha.getFullYear(), fecha.getMonth() - 1, 1);
+  const mesAnteriorNombre = MESES_ES[anterior.getMonth()] ?? '';
+  const anioMesAnterior = anterior.getFullYear();
+  const numeroCuotaStr = ctx.numeroCuota !== undefined ? String(ctx.numeroCuota) : '';
+  const totalCuotasStr =
+    ctx.totalCuotas !== undefined && ctx.totalCuotas !== null ? String(ctx.totalCuotas) : '';
 
   const posStr = ctx.posEnCiclo !== undefined ? String(ctx.posEnCiclo) : '';
   const totalStr =
@@ -87,7 +101,11 @@ export function renderTemplate(template: string, ctx: TemplateContext): string {
     .replaceAll('{NUMERO_MES}', String(mes))
     .replaceAll('{NUMERO_MES_DESDE_TARIFA}', posStr)
     .replaceAll('{POS_EN_CICLO}', posStr)
-    .replaceAll('{TOTAL_CICLO}', totalStr);
+    .replaceAll('{TOTAL_CICLO}', totalStr)
+    .replaceAll('{MES_ANTERIOR}', mesAnteriorNombre)
+    .replaceAll('{ANIO_MES_ANTERIOR}', String(anioMesAnterior))
+    .replaceAll('{NUMERO_CUOTA}', numeroCuotaStr)
+    .replaceAll('{TOTAL_CUOTAS}', totalCuotasStr);
 
   // Inputs manuales
   const inputs = ctx.inputs ?? {};
