@@ -20,7 +20,7 @@ Rutas fijas en el server (Hostinger crea una carpeta por sitio):
 
 ```
 ~/domains/apithub.intellihelp.tech/     ← sitio del API
-~/domains/ithub.intellihelp.tech/       ← sitio del frontend
+~/domains/facturacion.intellihelp.tech/       ← sitio del frontend
 ```
 
 ---
@@ -214,7 +214,7 @@ done
 
 ```bash
 cd /ruta/a/ITHub/web
-git pull origin master
+git checkout master && git pull   # master de bsierra4262/ITHub, el repo de producción
 echo 'NEXT_PUBLIC_API_URL=https://apithub.intellihelp.tech/api/v1' > .env.production
 pnpm install
 pnpm build
@@ -262,13 +262,13 @@ grep -rl "localhost:8080" out/_next
 El `out/.` (con punto) incluye los dotfiles como `.htaccess`:
 
 ```bash
-scp -P <SSH_PORT> -r out/. <SSH_USER>@<SSH_HOST>:~/domains/ithub.intellihelp.tech/public_html/
+scp -P <SSH_PORT> -r out/. <SSH_USER>@<SSH_HOST>:~/domains/facturacion.intellihelp.tech/public_html/
 ```
 
 ## B3. Verificar en el server
 
 ```bash
-ssh -p <SSH_PORT> <SSH_USER>@<SSH_HOST> 'ls -a ~/domains/ithub.intellihelp.tech/public_html/ | head'
+ssh -p <SSH_PORT> <SSH_USER>@<SSH_HOST> 'ls -a ~/domains/facturacion.intellihelp.tech/public_html/ | head'
 # debe listar .htaccess, index.html, 404.html, _next
 ```
 
@@ -387,7 +387,7 @@ ls -lh ~/backups | tail -3
 
 # 2. Código + dependencias
 cd ~/domains/apithub.intellihelp.tech/app
-git pull origin master
+git fetch fork && git merge --ff-only fork/master   # fork = bsierra4262/ITHub, el repo de producción (origin es el de Nico)
 cd api && composer install --no-dev --optimize-autoloader
 
 # 3. Invalidar el container compilado (PHP-DI cachea config/container.php en prod)
@@ -405,13 +405,13 @@ curl -s https://apithub.intellihelp.tech/api/v1/health
 
 ```bash
 cd /ruta/a/ITHub/web
-git pull origin master
+git checkout master && git pull   # master de bsierra4262/ITHub, el repo de producción
 pnpm install          # por si cambió package.json
 pnpm build            # usa .env.production que ya creaste en B1
 
 # Limpiar los chunks viejos de _next antes de subir (los hashes cambian en cada build)
-ssh -p <SSH_PORT> <SSH_USER>@<SSH_HOST> 'rm -rf ~/domains/ithub.intellihelp.tech/public_html/_next'
-scp -P <SSH_PORT> -r out/. <SSH_USER>@<SSH_HOST>:~/domains/ithub.intellihelp.tech/public_html/
+ssh -p <SSH_PORT> <SSH_USER>@<SSH_HOST> 'rm -rf ~/domains/facturacion.intellihelp.tech/public_html/_next'
+scp -P <SSH_PORT> -r out/. <SSH_USER>@<SSH_HOST>:~/domains/facturacion.intellihelp.tech/public_html/
 ```
 
 ## Rollback
