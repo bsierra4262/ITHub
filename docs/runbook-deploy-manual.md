@@ -231,6 +231,37 @@ ls -a out/   # debe existir index.html, 404.html, _next/ y .htaccess
 > El `.htaccess` sale de `web/public/.htaccess` (versionado): Next lo copia a
 > `out/` en cada build.
 
+**Si en esa PC también corrés el entorno local**, hay dos trampas:
+
+- `web/.env.local` (el de desarrollo, con la API en localhost) le gana a
+  `.env.production`. Poné las variables de producción en
+  `web/.env.production.local`, que sí tiene prioridad y no se versiona:
+
+  ```dotenv
+  NEXT_PUBLIC_API_URL=https://apithub.intellihelp.tech/api/v1
+  NEXT_PUBLIC_GOOGLE_CLIENT_ID=<el mismo client id que GOOGLE_OAUTH_CLIENT_ID de la API>
+  NEXT_PUBLIC_GOOGLE_HOSTED_DOMAIN=intellihelp.tech
+  ```
+
+- Sin pnpm en la PC se puede buildear con el contenedor, pero hay que forzar
+  `NODE_ENV=production` (el contenedor de desarrollo lo trae en `development`
+  y con eso el export falla en todas las páginas). Frenar antes el servidor de
+  desarrollo, porque comparten la carpeta `.next`:
+
+  ```bash
+  docker compose stop web
+  docker compose run --rm --no-deps -e NODE_ENV=production --entrypoint sh web \
+    -c "cd /app && rm -rf .next out && node scripts/copy-pdfjs.mjs && npx next build"
+  docker compose run --rm --no-deps --entrypoint sh web -c "rm -rf /app/.next"
+  docker compose up -d web
+  ```
+
+Antes de subir, confirmar que el build no apunta a localhost (no debe listar nada):
+
+```bash
+grep -rl "localhost:8080" out/_next
+```
+
 ## B2. Subir el build
 
 El `out/.` (con punto) incluye los dotfiles como `.htaccess`:
