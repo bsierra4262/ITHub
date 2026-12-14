@@ -151,6 +151,60 @@ final class GoogleDriveService
         ];
     }
 
+    /**
+     * Sube un extracto bancario a `<root>/Extractos/<banco>/<año>/`.
+     *
+     * @return array{drive_file_id:string, tamanio_bytes:int}
+     */
+    public function uploadExtracto(
+        string $banco,
+        \DateTimeInterface $fecha,
+        string $nombreArchivo,
+        string $contenido,
+    ): array {
+        $this->ensureAvailable();
+        $this->validarUpload($nombreArchivo, 'application/pdf', strlen($contenido));
+
+        $drive = $this->getDriveService();
+        $carpeta = $this->ensureFolder($drive, 'Extractos', $this->getRootFolderId());
+        $carpeta = $this->ensureFolder($drive, self::sanitizeFolderName($banco), $carpeta);
+        $carpeta = $this->ensureFolder($drive, $fecha->format('Y'), $carpeta);
+
+        $file = new DriveFile();
+        $file->setName(self::sanitizeFileName($nombreArchivo));
+        $file->setParents([$carpeta]);
+
+        $created = $drive->files->create(
+            $file,
+            self::ALL_DRIVES + [
+                'data' => $contenido,
+                'mimeType' => 'application/pdf',
+                'uploadType' => 'multipart',
+                'fields' => 'id, name, size',
+            ]
+        );
+
+        $this->logger->info('drive.extracto_subido', ['file_id' => $created->id, 'name' => $created->name]);
+
+        return [
+            'drive_file_id' => (string) $created->id,
+            'tamanio_bytes' => (int) ($created->size ?? strlen($contenido)),
+        ];
+    }
+
+    /**
+     * Contenido de un archivo de Drive. Se usa para mostrar los extractos dentro
+     * de la app sin exponer links de Drive al navegador.
+     */
+    public function downloadFile(string $fileId): string
+    {
+        $this->ensureAvailable();
+        $drive = $this->getDriveService();
+        /** @var \Psr\Http\Message\ResponseInterface $respuesta */
+        $respuesta = $drive->files->get($fileId, self::ALL_DRIVES + ['alt' => 'media']);
+        return (string) $respuesta->getBody();
+    }
+
     public function deleteFile(string $fileId): void
     {
         $this->ensureAvailable();

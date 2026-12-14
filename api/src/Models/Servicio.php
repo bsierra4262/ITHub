@@ -67,6 +67,8 @@ final class Servicio extends Model
         'iva_porcentaje',
         'template_factura',
         'tipo_factura_default',
+        'facturacion_automatica',
+        'recordatorios_clientes',
         'fecha_inicio',
         'fecha_fin',
         'modo_facturacion',
@@ -91,6 +93,9 @@ final class Servicio extends Model
         'intervalo_dias' => 'integer',
         'frecuencia_ajuste_meses' => 'integer',
         'aviso_dias_previos' => 'integer',
+        // NULL = hereda de la configuración global (ver PreferenciasFacturacion)
+        'facturacion_automatica' => 'boolean',
+        'recordatorios_clientes' => 'boolean',
         'pausado_at' => 'datetime',
         'created_by' => 'integer',
         'updated_by' => 'integer',
@@ -112,6 +117,18 @@ final class Servicio extends Model
     public function ajustes(): HasMany
     {
         return $this->hasMany(ServicioAjuste::class, 'servicio_id')->orderByDesc('fecha_aplicacion');
+    }
+
+    /** Componentes del servicio (activos e inactivos), en orden de facturación. */
+    public function componentes(): HasMany
+    {
+        return $this->hasMany(ServicioComponente::class, 'servicio_id')->orderBy('orden')->orderBy('id');
+    }
+
+    /** Solo los componentes vigentes. */
+    public function componentesActivos(): HasMany
+    {
+        return $this->componentes()->where('activo', true);
     }
 
     public function creador(): BelongsTo

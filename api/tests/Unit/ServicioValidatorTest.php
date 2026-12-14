@@ -278,7 +278,8 @@ final class ServicioValidatorTest extends TestCase
     {
         $out = ServicioValidator::validateCreate(self::PROY);
 
-        self::assertSame(['servicio', 'cuotas'], array_keys($out));
+        self::assertSame(['servicio', 'cuotas', 'componentes'], array_keys($out));
+        self::assertSame([], $out['componentes']);
         self::assertSame('proyecto', $out['servicio']['tipo']);
         self::assertSame(3, $out['servicio']['cliente_id']);
         self::assertSame(1000000.0, $out['servicio']['importe_base']);

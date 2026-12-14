@@ -10,6 +10,7 @@ use ITHub\Api\Exceptions\NotFoundException;
 use ITHub\Api\Exceptions\ValidationException;
 use ITHub\Api\Models\Auditoria;
 use ITHub\Api\Models\Cliente;
+use ITHub\Api\Models\FacturaComponente;
 use ITHub\Api\Models\FacturaVenta;
 use ITHub\Api\Models\Servicio;
 use ITHub\Api\Models\ServicioCuota;
@@ -102,6 +103,79 @@ final class ServicioCuotaService
     }
 
     // ============================================================
+    // PREFERENCIAS de una cuota (override de la configuración del servicio / global)
+    // ============================================================
+    /**
+     * Cambia cómo se factura esta cuota (automática o manual) y si el cliente
+     * recibe recordatorios de pago por su factura. `null` = volver a heredar.
+     *
+     * @param array{facturacion_automatica?: mixed, recordatorios_clientes?: mixed} $data
+     */
+    public function preferencias(
+        int $servicioId,
+        int $cuotaId,
+        array $data,
+        User $user,
+        ServerRequestInterface $request
+    ): ServicioCuota {
+        $cuota = $this->resolveCuota($servicioId, $cuotaId);
+
+        $clean = [];
+        $errors = [];
+        foreach (['facturacion_automatica', 'recordatorios_clientes'] as $f) {
+            if (!array_key_exists($f, $data)) {
+                continue;
+            }
+            [$ok, $valor] = PreferenciasFacturacion::parsearOverride($data[$f]);
+            if (!$ok) {
+                $errors[$f] = 'Valores permitidos: true, false o null (heredar)';
+                continue;
+            }
+            $clean[$f] = $valor;
+        }
+        if ($errors !== []) {
+            throw new ValidationException('Datos inválidos', $errors);
+        }
+        if ($clean === []) {
+            throw new ValidationException(
+                'Indicá facturacion_automatica y/o recordatorios_clientes',
+                ['preferencias' => 'requerido']
+            );
+        }
+
+        // El modo de facturación solo tiene sentido mientras la cuota está pendiente.
+        if (array_key_exists('facturacion_automatica', $clean) && !$cuota->esEditable()) {
+            throw new ValidationException(
+                'Solo se puede cambiar el modo de facturación de cuotas pendientes',
+                ['estado' => $cuota->estado]
+            );
+        }
+        // Con componentes variables no hay facturación automática posible.
+        if (($clean['facturacion_automatica'] ?? null) === true
+            && ComponentesFactura::tieneVariables($cuota->servicio?->componentes ?? [])) {
+            throw new ValidationException(
+                'El servicio tiene componentes variables: la cuota se factura a mano después de cargar los valores del mes',
+                ['facturacion_automatica' => 'no disponible con componentes variables']
+            );
+        }
+
+        $before = $cuota->only(array_keys($clean));
+        $cuota->fill($clean);
+        $cuota->save();
+
+        $this->audit->log(
+            $user->id,
+            'servicio_cuota',
+            $cuota->id,
+            Auditoria::ACCION_EDITAR,
+            ['accion' => 'preferencias', 'before' => $before, 'after' => $cuota->only(array_keys($clean))],
+            $request
+        );
+
+        return $cuota->fresh();
+    }
+
+    // ============================================================
     // OMITIR / CANCELAR cuota
     // ============================================================
     public function omitir(int $servicioId, int $cuotaId, User $user, ServerRequestInterface $request): ServicioCuota
@@ -174,9 +248,41 @@ final class ServicioCuotaService
             $tdc = (float) $data['tdc'];
         }
 
-        // Construir payload de factura
+        // Importes. La cuota guarda el importe SIN IVA de la parte fija del servicio.
         $importeCuota = (float) $cuota->importe;
-        $importeTotalPesos = $tdc !== null ? round($importeCuota * $tdc, 2) : $importeCuota;
+        $esAdmin = $user->rol === User::ROL_ADMIN;
+
+        // Servicios con componentes: el importe sale del desglose (fijos + variables
+        // cargados en este request). Nunca se confía en importes enviados por el cliente.
+        $lineas = [];
+        $detalleComponentes = null;
+        $componentes = $servicio->componentesActivos()->get();
+        if ($componentes->isNotEmpty()) {
+            $desglose = ComponentesFactura::construir(
+                $componentes,
+                $importeCuota,
+                ComponentesFactura::normalizarInputs($data['componentes'] ?? null),
+                ComponentesFactura::placeholders($servicio, $cuota),
+                permitirImporteLibre: $esAdmin,
+            );
+            $lineas = $desglose['lineas'];
+            $detalleComponentes = $desglose['detalle'];
+            $importeSinIva = $desglose['importe_sin_iva'];
+            $importeConIvaManual = null;
+        } else {
+            // Sin componentes: el admin puede corregir los importes a mano.
+            $importeSinIva = $esAdmin && isset($data['importe_sin_iva']) && is_numeric($data['importe_sin_iva'])
+                ? round((float) $data['importe_sin_iva'], 2)
+                : $importeCuota;
+            $importeConIvaManual = $esAdmin && isset($data['importe_con_iva']) && is_numeric($data['importe_con_iva'])
+                ? round((float) $data['importe_con_iva'], 2)
+                : null;
+        }
+
+        // El IVA sale del servicio (mismo criterio que la facturación automática).
+        $ivaPct = (float) $servicio->iva_porcentaje;
+        $importeConIva = $importeConIvaManual ?? round($importeSinIva * (1 + $ivaPct / 100), 2);
+        $importeTotalPesos = $tdc !== null ? round($importeConIva * $tdc, 2) : $importeConIva;
 
         $facturaData = [
             'numero_factura' => trim((string) $data['numero_factura']),
@@ -185,15 +291,15 @@ final class ServicioCuotaService
             'cuit' => $cliente->cuit, // snapshot
             'cuit_pais' => $cliente->cuit_pais,
             'moneda' => $servicio->moneda,
-            // Por defecto los importes vienen del importe de la cuota (sin discriminar IVA).
-            // El usuario puede editarlos (admin: cualquier valor; ventas: solo accesorios).
-            'importe_sin_iva' => $data['importe_sin_iva'] ?? $importeCuota,
-            'importe_con_iva' => $data['importe_con_iva'] ?? $importeCuota,
+            // Importes calculados arriba: cuota (+ componentes variables) e IVA del servicio.
+            'importe_sin_iva' => $importeSinIva,
+            'importe_con_iva' => $importeConIva,
             'importe_total_pesos' => $importeTotalPesos,
             'tdc' => $tdc,
             'retenciones' => $data['retenciones'] ?? 0,
             'total_cobrado' => 0,
             'detalle_factura' => $data['detalle_factura']
+                ?? $detalleComponentes
                 ?? sprintf('%s — %s', $servicio->nombre, $cuota->etiqueta ?? 'Cuota ' . $cuota->numero_cuota),
             'fecha_factura' => $data['fecha_factura'] ?? date('Y-m-d'),
             'vencimiento' => $data['vencimiento'] ?? $this->calcularVencimiento($cliente, $servicio, $data),
@@ -221,14 +327,20 @@ final class ServicioCuotaService
             $facturaData['cliente_id'] = $servicio->cliente_id;
             $facturaData['cuit'] = $cliente->cuit;
             $facturaData['moneda'] = $servicio->moneda;
-            $facturaData['importe_con_iva'] = $importeCuota;
+            $facturaData['importe_sin_iva'] = $importeSinIva;
+            $facturaData['importe_con_iva'] = $importeConIva;
             $facturaData['importe_total_pesos'] = $importeTotalPesos;
             // El resto de campos accesorios pueden venir del payload
         }
 
-        return Capsule::connection()->transaction(function () use ($facturaData, $cuota, $user, $request) {
+        return Capsule::connection()->transaction(function () use ($facturaData, $cuota, $user, $request, $lineas) {
             // Delegamos la creacion de factura al FacturaService (valida + audita)
             $factura = $this->facturaService->create($facturaData, $user, $request);
+
+            // Desglose por componente (snapshot de lo facturado)
+            foreach ($lineas as $linea) {
+                FacturaComponente::create(array_merge($linea, ['factura_id' => $factura->id]));
+            }
 
             // Vinculamos cuota → factura
             $cuota->factura_id = $factura->id;

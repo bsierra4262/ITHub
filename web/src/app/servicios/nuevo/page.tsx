@@ -12,6 +12,8 @@ import { useServicioMutations } from '@/hooks/useServicios';
 import { clearFormDraft } from '@/hooks/useFormDraft';
 import { useAuthStore } from '@/stores/auth';
 import type { ServicioCreateData } from '@/lib/servicio-schema';
+import type { ComponentePayload } from '@/lib/componentes';
+import type { PreferenciasServicio } from '@/components/servicios/PreferenciasServicioFields';
 
 const DRAFT_KEY = 'servicio-nuevo';
 
@@ -30,7 +32,11 @@ export default function NuevoServicioPage() {
     );
   }
 
-  async function onSubmit(data: ServicioCreateData) {
+  async function onSubmit(
+    data: ServicioCreateData,
+    componentes: ComponentePayload[],
+    preferencias: PreferenciasServicio,
+  ) {
     try {
       // El schema deja algunos campos como null que el backend no espera explícitamente
       // (por ejemplo cuotas en mantenimiento). Limpiamos el payload según el tipo.
@@ -47,6 +53,9 @@ export default function NuevoServicioPage() {
         fecha_inicio: data.fecha_inicio,
         fecha_fin: data.fecha_fin,
         observaciones: data.observaciones,
+        // null = sigue la configuración general
+        facturacion_automatica: preferencias.facturacion_automatica,
+        recordatorios_clientes: preferencias.recordatorios_clientes,
       };
       if (data.tipo === 'mantenimiento') {
         payload.modo_facturacion = data.modo_facturacion;
@@ -54,6 +63,8 @@ export default function NuevoServicioPage() {
         payload.intervalo_dias = data.intervalo_dias;
         payload.frecuencia_ajuste_meses = data.frecuencia_ajuste_meses;
         payload.aviso_dias_previos = data.aviso_dias_previos;
+        // Con desglose, el backend toma como importe base la suma de los fijos
+        if (componentes.length > 0) payload.componentes = componentes;
       } else {
         payload.cuotas = data.cuotas;
       }

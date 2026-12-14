@@ -420,3 +420,55 @@ scp -r out/* u123456789@<host>:~/domains/intellihelp.tech/public_html/ithub-web/
 - [ ] Test de securityheaders.com grado A o mejor
 - [ ] Backup diario verificado (que el archivo se generó)
 - [ ] Restauración de backup probada en un staging o local
+
+---
+
+## 12. Conector de Claude (MCP) y cobranza
+
+Requiere las migraciones `20261214000001` (extractos y propuestas de cobranza) y `20261214000002` (OAuth del conector), y volver a buildear el frontend.
+
+### 12.1 Backend
+
+1. Subir el código y correr las migraciones (sección 2.5).
+2. Variables opcionales en el `.env` (los valores por defecto ya son los recomendados):
+
+```dotenv
+MCP_ROLES=admin                 # roles que pueden autorizar el conector
+MCP_EXTRA_REDIRECT_URIS=        # dejar vacío: ya vienen las de Claude
+MCP_ACCESS_TTL=3600
+MCP_REFRESH_TTL=2592000
+```
+
+3. Verificar:
+
+```bash
+curl -i https://apithub.intellihelp.tech/.well-known/oauth-authorization-server/api/v1
+# Esperado: 200 y un JSON con "issuer": "https://apithub.intellihelp.tech/api/v1"
+
+curl -i -X POST https://apithub.intellihelp.tech/api/v1/mcp
+# Esperado: 401 con el header WWW-Authenticate: Bearer ... resource_metadata="..."
+
+curl -i https://apithub.intellihelp.tech/.env
+# Esperado: 403 (el cambio del .htaccess no tiene que abrir los archivos ocultos)
+```
+
+El `.htaccess` de la API deja pasar solo `.well-known` entre los nombres que empiezan con punto. Si el primer `curl` diera 403 en Hostinger (LiteSpeed), el conector igual funciona porque la metadata también se publica bajo `/api/v1/.well-known/…`; anotarlo y revisar la regla.
+
+### 12.2 Frontend
+
+`pnpm build` copia pdf.js a `public/pdfjs/` antes de compilar (`scripts/copy-pdfjs.mjs`), así que `out/pdfjs/` tiene que subirse junto con el resto. No hace falta tocar la CSP: todo se sirve del mismo origen.
+
+### 12.3 Agregar el conector en Claude
+
+1. En ITHub: Configuración → Conexiones de Claude → copiar la dirección del conector (`https://apithub.intellihelp.tech/api/v1/mcp`).
+2. En claude.ai (web): Configuración → Conectores → Agregar conector personalizado → pegar la dirección.
+3. Al conectar se abre ITHub: iniciar sesión con un usuario admin y tocar Permitir.
+4. En el celular el conector aparece solo, una vez agregado en la web.
+
+Para cortar el acceso: Configuración → Conexiones de Claude → Cortar.
+
+### 12.4 Uso
+
+- Cargar el extracto en Facturas → Cobranza → Extractos (PDF del home banking, con texto seleccionable).
+- En el chat de Claude pedir, por ejemplo, "revisá la cobranza pendiente contra los extractos cargados". Claude deja una propuesta por factura con su criterio.
+- En Facturas → Cobranza, elegir cada factura y confirmar o corregir. Nada queda cobrado hasta ese paso.

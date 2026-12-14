@@ -20,7 +20,11 @@ function env_get(string $key, mixed $default = null, string $cast = 'string'): m
     return match ($cast) {
         'bool' => filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? $default,
         'int' => (int) $value,
-        'array' => array_filter(array_map('trim', explode(',', (string) $value))),
+        // Filtro estricto: array_filter a secas descarta el "0" (ej. NOTIF_DIAS_PREVIOS=3,1,0)
+        'array' => array_values(array_filter(
+            array_map('trim', explode(',', (string) $value)),
+            static fn (string $v): bool => $v !== '',
+        )),
         default => (string) $value,
     };
 }
@@ -114,7 +118,24 @@ return [
         'login_per_ip' => [20, 900],
         'refresh_per_ip' => [20, 60],
         'import' => [10, 3600],
+        'extractos' => [60, 3600],          // carga de extractos (varios bancos por tanda)
         'general_per_user' => [120, 60],
+        'oauth_per_ip' => [30, 600],        // registro / token / authorize del conector
+        'mcp_per_user' => [90, 60],         // llamadas de Claude al conector
+    ],
+
+    // Conector MCP para Claude (login OAuth propio, independiente del de la web)
+    'mcp' => [
+        // Redirect URIs aceptadas: solo las de Claude. Cualquier otra se rechaza.
+        'redirect_uris' => array_values(array_unique(array_merge(
+            ['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback'],
+            env_get('MCP_EXTRA_REDIRECT_URIS', [], 'array'),
+        ))),
+        // Roles que pueden autorizar el conector
+        'roles' => env_get('MCP_ROLES', ['admin'], 'array'),
+        'access_ttl' => env_get('MCP_ACCESS_TTL', 3600, 'int'),          // 1 hora
+        'refresh_ttl' => env_get('MCP_REFRESH_TTL', 2592000, 'int'),     // 30 días sin uso
+        'code_ttl' => 120,
     ],
 
     'cron' => [
@@ -192,6 +213,7 @@ return [
         'cache' => 'storage/cache',
         'exports' => 'storage/exports',
         'imports' => 'storage/imports',
+        'extractos' => 'storage/extractos',
         'ratelimit' => 'storage/ratelimit',
         'credentials' => 'storage/credentials',
     ],

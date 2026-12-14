@@ -9,6 +9,7 @@ use ITHub\Api\Middleware\ErrorHandlerMiddleware;
 use ITHub\Api\Middleware\JsonBodyMiddleware;
 use ITHub\Api\Middleware\RequestIdMiddleware;
 use ITHub\Api\Middleware\SecurityHeadersMiddleware;
+use ITHub\Api\Middleware\WellKnownMiddleware;
 use Slim\App;
 
 /**
@@ -44,6 +45,10 @@ final class Middleware
 
         // 4. Routing
         $app->addRoutingMiddleware();
+
+        // 4b. Descubrimiento OAuth del conector MCP: reescribe /.well-known/... (fuera
+        //     del base path) antes de que el routing vea la URL
+        $app->add(WellKnownMiddleware::class);
 
         // 5. Error handler global (catch-all, devuelve JSON)
         $app->add(ErrorHandlerMiddleware::class);

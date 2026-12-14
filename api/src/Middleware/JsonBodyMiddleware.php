@@ -37,8 +37,11 @@ final class JsonBodyMiddleware implements MiddlewareInterface
             $isMultipart = str_starts_with($contentType, 'multipart/form-data');
             $isJson = str_starts_with($contentType, 'application/json');
 
+            // Formularios permitidos: el aviso de cierre de ITHub y el token/revoke de OAuth (RFC 6749 §4.1.3)
+            $path = $request->getUri()->getPath();
             $isForm = str_starts_with($contentType, 'application/x-www-form-urlencoded')
-                && str_ends_with($request->getUri()->getPath(), self::FORM_PERMITIDO);
+                && (str_ends_with($path, self::FORM_PERMITIDO)
+                    || str_ends_with($path, '/oauth/token') || str_ends_with($path, '/oauth/revoke'));
 
             if (!$isJson && !$isMultipart && !$isForm) {
                 // Tolerancia: si el body está vacío y no hay content-type, lo dejamos pasar

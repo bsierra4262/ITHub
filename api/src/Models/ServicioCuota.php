@@ -58,6 +58,8 @@ final class ServicioCuota extends Model
         'etiqueta',
         'es_proporcional',
         'dias_cubiertos',
+        'facturacion_automatica',
+        'recordatorios_clientes',
         'observaciones',
     ];
 
@@ -71,6 +73,9 @@ final class ServicioCuota extends Model
         'factura_id' => 'integer',
         'es_proporcional' => 'boolean',
         'dias_cubiertos' => 'integer',
+        // NULL = hereda del servicio y, si no, de la configuración global
+        'facturacion_automatica' => 'boolean',
+        'recordatorios_clientes' => 'boolean',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];

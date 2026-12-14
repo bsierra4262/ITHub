@@ -151,6 +151,15 @@ final class ServiciosController
         return ResponseFactory::json($response, $cuota);
     }
 
+    public function preferenciasCuota(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
+    {
+        /** @var User $user */
+        $user = $request->getAttribute('user');
+        $body = (array) $request->getParsedBody();
+        $cuota = $this->cuotaService->preferencias((int) $args['id'], (int) $args['cid'], $body, $user, $request);
+        return ResponseFactory::json($response, $cuota);
+    }
+
     public function facturarCuota(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
         /** @var User $user */

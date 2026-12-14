@@ -422,3 +422,46 @@ Antes de pasar a producción:
 | A08 Software & Data Integrity | JWT firmado, refresh hasheado, validación de magic bytes, pin de deps |
 | A09 Logging Failures | Monolog + tabla auditoria, retención 90d, filtros de PII |
 | A10 SSRF | Whitelist de URLs en imports, sin fetch arbitrario de URLs del usuario |
+
+---
+
+## 21. Conector de Claude (MCP) y cobranza asistida
+
+### 21.1 Qué puede hacer el conector
+
+- Leer: clientes, negocios, facturas, próximas a facturar, estadísticas y movimientos de los extractos cargados.
+- Escribir: únicamente propuestas de cobranza (`cobranza_propuestas`) y retirar las propias que sigan pendientes.
+- No puede marcar una factura como cobrada, ni crear, editar o anular facturas, clientes o negocios. Ninguna herramienta lo hace: no depende de que el modelo "se porte bien".
+- Una propuesta no modifica la factura. El cobro se aplica solo cuando una persona (admin o cobranzas) la confirma en la solapa Cobranza, y queda auditado quién, cuándo y qué corrigió.
+
+### 21.2 Login del conector (OAuth 2.1)
+
+- Clientes públicos con registro dinámico, **sin secreto**, y **PKCE S256 obligatorio** (se rechaza `plain` o la falta de challenge).
+- **Lista cerrada de redirect URIs**: solo `https://claude.ai/api/mcp/auth_callback` y `https://claude.com/api/mcp/auth_callback` (más `MCP_EXTRA_REDIRECT_URIS` si se define; `localhost` solo fuera de producción). Una redirect ajena se rechaza en el registro y en `authorize`, sin redirigir.
+- La autorización exige la sesión normal de ITHub (mismo login, lockout y rate limit) y un consentimiento explícito en `/conectar/`. Solo los roles de `MCP_ROLES` (default: `admin`) pueden autorizar.
+- Códigos de autorización de un solo uso, 120 segundos, guardados como hash. Si un código se presenta dos veces, se revoca la conexión que se había emitido con él.
+- Tokens opacos (`ithub_at_…`, `ithub_rt_…`) de 256 bits, guardados como SHA-256. Access 1 hora; refresh 30 días sin uso, **rotativo con detección de reuso** (un refresh viejo corta toda la conexión).
+- En cada llamada se revalida al usuario: activo, con rol permitido y sin cambio de password pendiente. Si deja de cumplir, el token deja de servir.
+- Cambiar la password revoca todas las conexiones del usuario. Restaurar un backup también las borra.
+- Credenciales separadas: el JWT de la web no sirve en `/mcp` y el token del conector no sirve en el resto de la API.
+- Rate limit propio: `oauth_per_ip` 30 / 10 min y `mcp_per_user` 90 / min.
+- Auditoría: alta y baja de conexiones (`oauth_conexion`), propuestas, confirmaciones y descartes (`cobranza_propuesta`), carga y borrado de extractos (`extracto`).
+- Las conexiones se ven y se cortan en Configuración → Conexiones de Claude.
+
+### 21.3 Extractos bancarios
+
+- Carga de a varios: cada archivo se analiza y se sube por separado, con las mismas validaciones. Límite propio de 60 cargas por hora por usuario (`ratelimit.extractos`).
+- El banco, la cuenta y el período que propone el sistema (`ExtractoDetector`) son una sugerencia que quien carga revisa; de la cuenta solo se guarda el tipo y los últimos 4 dígitos.
+- Solo PDF: se validan los magic bytes (`%PDF-`) y el tipo detectado por `finfo`, además del tamaño máximo.
+- Se guardan en Google Drive (carpeta Extractos). El navegador nunca recibe links de Drive: el PDF se sirve por la API, autenticado, `Cache-Control: private, no-store`.
+- Guardado en disco (`storage/extractos/`) solo fuera de producción y solo si Drive no está configurado. En producción, sin Drive la carga se rechaza.
+- El PDF se dibuja con pdf.js ≥ 4.2.67 (la 3.x es vulnerable a CVE-2024-4367) con `isEvalSupported: false`, servido desde el mismo origen (`/pdfjs/`), compatible con la CSP `script-src 'self'`.
+- El texto de los renglones lo extrae el navegador y lo interpreta el servidor; es dato, no instrucción. Lo que Claude lee de un extracto puede contener texto arbitrario (referencias de transferencias): por eso el conector no tiene ninguna herramienta que cobre o modifique facturas.
+
+### 21.4 Checklist de deploy del conector
+
+- [ ] `APP_URL` y `FRONTEND_URL` correctos en el `.env` (de ahí salen el issuer y la pantalla de autorización)
+- [ ] `curl -i https://apithub.intellihelp.tech/.well-known/oauth-authorization-server/api/v1` responde 200 con JSON (si da 403, el hosting está bloqueando `.well-known`: igual funciona por `/api/v1/.well-known/…`, pero avisar)
+- [ ] `curl -i -X POST https://apithub.intellihelp.tech/api/v1/mcp` responde 401 con `WWW-Authenticate`
+- [ ] `curl -i https://apithub.intellihelp.tech/.env` sigue dando 403
+- [ ] Drive configurado (si no, no se pueden cargar extractos en producción)

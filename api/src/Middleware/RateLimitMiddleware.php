@@ -25,7 +25,10 @@ final class RateLimitMiddleware implements MiddlewareInterface
         'login' => 'login_per_email',
         'refresh' => 'refresh_per_ip',
         'import' => 'import',
+        'extractos' => 'extractos',
         'general' => 'general_per_user',
+        'oauth' => 'oauth_per_ip',
+        'mcp' => 'mcp_per_user',
     ];
 
     public function __construct(
@@ -96,6 +99,9 @@ final class RateLimitMiddleware implements MiddlewareInterface
             ]),
             'refresh' => ["refresh:ip:{$ip}"],
             'import' => ["import:user:{$userId}"],
+            'extractos' => ["extractos:user:{$userId}"],
+            'oauth' => ["oauth:ip:{$ip}"],
+            'mcp' => [$userId !== 'anon' ? "mcp:user:{$userId}" : "mcp:ip:{$ip}"],
             default => [
                 $userId !== 'anon' ? "gen:user:{$userId}" : "gen:ip:{$ip}",
             ],

@@ -44,6 +44,7 @@ final class ServicioAjuste extends Model
         'importe_anterior',
         'importe_nuevo',
         'porcentaje_variacion',
+        'componentes',
         'aplicado',
         'aplicado_at',
         'aplicado_por',
@@ -58,6 +59,8 @@ final class ServicioAjuste extends Model
         'importe_anterior' => 'decimal:2',
         'importe_nuevo' => 'decimal:2',
         'porcentaje_variacion' => 'decimal:4',
+        // Por componente: [{componente_id, nombre, tipo, unidad, detalle, importe_anterior, importe_nuevo, eliminar}]
+        'componentes' => 'array',
         'aplicado' => 'boolean',
         'aplicado_at' => 'datetime',
         'aplicado_por' => 'integer',

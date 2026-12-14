@@ -46,6 +46,7 @@ final class ServicioAjusteValidatorTest extends TestCase
             'tipo' => 'programado',
             'modo' => 'monto',
             'valor' => 180000.0,
+            'componentes' => null,
             'fecha_aplicacion' => '2026-07-01',
             'cuota_desde_id' => null,
             'observaciones' => null,
@@ -213,7 +214,39 @@ final class ServicioAjusteValidatorTest extends TestCase
     // Whitelist / excepción
     // ------------------------------------------------------------
 
-    public function testSoloDevuelveLasSeisClavesDelAjuste(): void
+    public function testAjustePorComponentesNoExigeValorYNormalizaLosItems(): void
+    {
+        $data = self::BASE;
+        unset($data['valor'], $data['modo']);
+        $data['componentes'] = [
+            ['id' => '7', 'importe_nuevo' => '1100.555'],
+            ['id' => 8, 'eliminar' => true],
+            ['nombre' => ' Guardias ', 'tipo' => 'fijo', 'importe_nuevo' => 500],
+        ];
+
+        $clean = ServicioAjusteValidator::validateCreate($data);
+
+        self::assertSame('porcentaje', $clean['modo']);
+        self::assertSame(0.0, $clean['valor']);
+        self::assertSame(['id' => 7, 'eliminar' => false, 'importe_nuevo' => 1100.56], $clean['componentes'][0]);
+        self::assertSame(['id' => 8, 'eliminar' => true, 'importe_nuevo' => null], $clean['componentes'][1]);
+        self::assertSame('Guardias', $clean['componentes'][2]['nombre']);
+        self::assertSame(500.0, $clean['componentes'][2]['importe_nuevo']);
+    }
+
+    public function testComponenteNuevoDelAjusteExigeNombreTipoEImporte(): void
+    {
+        $data = self::BASE;
+        $data['componentes'] = [['nombre' => '', 'tipo' => 'otro']];
+
+        $errores = self::detalles($data);
+
+        self::assertArrayHasKey('componentes.0.nombre', $errores);
+        self::assertArrayHasKey('componentes.0.tipo', $errores);
+        self::assertArrayHasKey('componentes.0.importe_nuevo', $errores);
+    }
+
+    public function testSoloDevuelveLasClavesDelAjuste(): void
     {
         $clean = ServicioAjusteValidator::validateCreate([
             'servicio_id' => 1,
@@ -223,7 +256,7 @@ final class ServicioAjusteValidatorTest extends TestCase
             'aplicado' => true,
         ] + self::BASE);
 
-        self::assertSame(['tipo', 'modo', 'valor', 'fecha_aplicacion', 'cuota_desde_id', 'observaciones'], array_keys($clean));
+        self::assertSame(['tipo', 'modo', 'valor', 'componentes', 'fecha_aplicacion', 'cuota_desde_id', 'observaciones'], array_keys($clean));
     }
 
     public function testLanzaValidationExceptionCon422YTodosLosErrores(): void

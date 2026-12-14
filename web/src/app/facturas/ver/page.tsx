@@ -12,7 +12,7 @@ import { EstadoBadge } from '@/components/facturas/EstadoBadge';
 import { FacturaActions } from '@/components/facturas/FacturaActions';
 import { AdjuntosCard } from '@/components/facturas/AdjuntosCard';
 import { useFactura } from '@/hooks/useFacturas';
-import { money, date, dateTime } from '@/lib/format';
+import { money, date, dateTime, number } from '@/lib/format';
 
 export default function FacturaVerPage() {
   return (
@@ -183,6 +183,51 @@ function FacturaVerInner() {
                 <Dt label="Teléfono">{factura.telefono_contacto_cobranza ?? '—'}</Dt>
               </Dl>
             </Card>
+
+            {factura.componentes && factura.componentes.length > 0 && (
+              <Card className="p-5 md:col-span-2">
+                <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-neutral-500">
+                  Desglose por componente
+                </h3>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-neutral-200 text-left text-xs uppercase tracking-wide text-neutral-500">
+                        <th className="py-2 pr-4 font-medium">Componente</th>
+                        <th className="py-2 pr-4 text-right font-medium">Cantidad</th>
+                        <th className="py-2 pr-4 text-right font-medium">Precio unitario</th>
+                        <th className="py-2 text-right font-medium">Importe sin IVA</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {factura.componentes.map((c) => (
+                        <tr key={c.id} className="border-b border-neutral-100 last:border-0">
+                          <td className="py-2 pr-4 text-neutral-900">{c.nombre}</td>
+                          <td className="py-2 pr-4 text-right tabular-nums text-neutral-600">
+                            {c.cantidad !== null ? number(c.cantidad) : '—'}
+                          </td>
+                          <td className="py-2 pr-4 text-right tabular-nums text-neutral-600">
+                            {c.precio_unitario !== null ? money(c.precio_unitario, factura.moneda) : '—'}
+                          </td>
+                          <td className="py-2 text-right tabular-nums text-neutral-900">
+                            {money(c.importe, factura.moneda)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {Math.abs(
+                  factura.componentes.reduce((s, c) => s + Number(c.importe), 0) -
+                    Number(factura.importe_sin_iva),
+                ) > 0.01 && (
+                  <p className="mt-2 text-xs text-amber-700">
+                    El importe de la factura se editó después de facturar: el desglose muestra lo
+                    calculado en ese momento.
+                  </p>
+                )}
+              </Card>
+            )}
 
             {factura.detalle_factura && (
               <Card className="p-5 md:col-span-2">

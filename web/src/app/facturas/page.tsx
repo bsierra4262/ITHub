@@ -19,14 +19,15 @@ import {
   contarFiltrosActivos,
 } from '@/components/ui/filtros';
 import { EstadoBadge } from '@/components/facturas/EstadoBadge';
+import { FacturasTabs } from '@/components/facturas/FacturasTabs';
 import { useFacturas, buildFacturasQuery, type FacturasFilters } from '@/hooks/useFacturas';
 import { useClientesTodos } from '@/hooks/useClientes';
 import { useUsuariosOpciones } from '@/hooks/useUsuarios';
 import { useAuthStore } from '@/stores/auth';
 import { api, apiErrorMessage } from '@/lib/api';
 import { money, date } from '@/lib/format';
+import { TIPOS_FACTURA } from '@/lib/cliente-schema';
 
-const TIPOS = ['A', 'B', 'E', 'CREDITO_MIPYME_A', 'CREDITO_MIPYME_B', 'NC_A', 'NC_B', 'NC_E', 'ND_A', 'ND_B', 'ND_E'];
 const ESTADOS: Array<{ value: string; label: string }> = [
   { value: 'borrador', label: 'Borrador' },
   { value: 'emitida', label: 'Emitida' },
@@ -110,6 +111,7 @@ export default function FacturasPage() {
 
   return (
     <AppShell title="Facturas">
+      <FacturasTabs activa="emitidas" />
       <div className="mb-4 flex flex-wrap justify-end gap-2">
         <Button
           variant="ghost"
@@ -195,7 +197,7 @@ export default function FacturasPage() {
             onChange={(e) => setFilter({ tipo: e.target.value || undefined })}
           >
             <option value="">Todos los tipos</option>
-            {TIPOS.map((t) => (
+            {TIPOS_FACTURA.map((t) => (
               <option key={t} value={t}>
                 {t.replace(/_/g, ' ')}
               </option>
