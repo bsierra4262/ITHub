@@ -15,6 +15,8 @@ use ITHub\Api\Services\AuditoriaService;
 use ITHub\Api\Services\AuthService;
 use ITHub\Api\Services\BackupService;
 use ITHub\Api\Services\ClienteService;
+use ITHub\Api\Services\CobranzaService;
+use ITHub\Api\Services\ExtractoService;
 use ITHub\Api\Services\DashboardService;
 use ITHub\Api\Services\FacturaImportService;
 use ITHub\Api\Services\GoogleIdTokenVerifier;
@@ -27,6 +29,8 @@ use ITHub\Api\Services\ExportService;
 use ITHub\Api\Services\FacturacionAutomaticaService;
 use ITHub\Api\Services\GoogleDriveService;
 use ITHub\Api\Services\MailerService;
+use ITHub\Api\Services\McpTools;
+use ITHub\Api\Services\OAuthService;
 use ITHub\Api\Services\NotificacionService;
 use ITHub\Api\Services\RollingWindowService;
 use ITHub\Api\Services\ServiciosMetricsService;
@@ -154,6 +158,34 @@ return [
         $c->get(AuditoriaService::class),
         $c->get(GoogleDriveService::class),
     ),
+    // Gestión de cobranza asistida
+    CobranzaService::class => fn (ContainerInterface $c) => new CobranzaService(
+        $c->get(AuditoriaService::class),
+    ),
+    ExtractoService::class => fn (ContainerInterface $c) => new ExtractoService(
+        $c->get(GoogleDriveService::class),
+        $c->get(AuditoriaService::class),
+        $c->get('basePath') . '/' . $c->get('settings')['storage']['extractos'],
+        // Guardar en disco solo fuera de producción, cuando Drive no está configurado
+        !$c->get('settings')['app']['is_production'],
+        (int) $c->get('settings')['google_drive']['max_file_size_bytes'],
+    ),
+
+    // Conector MCP (Claude)
+    OAuthService::class => fn (ContainerInterface $c) => new OAuthService(
+        $c->get('settings'),
+        $c->get(AuditoriaService::class),
+    ),
+    McpTools::class => fn (ContainerInterface $c) => new McpTools(
+        $c->get(ClienteRepository::class),
+        $c->get(FacturaRepository::class),
+        $c->get(ServicioRepository::class),
+        $c->get(DashboardService::class),
+        $c->get(ServiciosMetricsService::class),
+        $c->get(CobranzaService::class),
+        $c->get(ExtractoService::class),
+    ),
+
     FacturaImportService::class => fn (ContainerInterface $c) => new FacturaImportService(
         $c->get(FacturaService::class),
         $c->get(AuditoriaService::class),

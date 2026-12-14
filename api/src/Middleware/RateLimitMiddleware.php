@@ -28,6 +28,8 @@ final class RateLimitMiddleware implements MiddlewareInterface
         'reset_password' => 'reset_password',
         'import' => 'import',
         'general' => 'general_per_user',
+        'oauth' => 'oauth_per_ip',
+        'mcp' => 'mcp_per_user',
     ];
 
     public function __construct(
@@ -100,6 +102,8 @@ final class RateLimitMiddleware implements MiddlewareInterface
             'change_password' => ["chpwd:user:{$userId}"],
             'reset_password' => ["reset:user:{$userId}"],
             'import' => ["import:user:{$userId}"],
+            'oauth' => ["oauth:ip:{$ip}"],
+            'mcp' => [$userId !== 'anon' ? "mcp:user:{$userId}" : "mcp:ip:{$ip}"],
             default => [
                 $userId !== 'anon' ? "gen:user:{$userId}" : "gen:ip:{$ip}",
             ],

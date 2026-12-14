@@ -33,6 +33,14 @@ final class TestSchema
         'servicio_cuotas',
         'servicio_ajustes',
         'notificaciones_enviadas',
+        'servicio_componentes',
+        'factura_componentes',
+        'extractos',
+        'extracto_lineas',
+        'cobranza_propuestas',
+        'oauth_clientes',
+        'oauth_codigos',
+        'oauth_conexiones',
     ];
 
     public static function create(Builder $schema): void
@@ -65,10 +73,10 @@ final class TestSchema
             $t->string('cbu', 22)->nullable();
             $t->string('alias', 30)->nullable();
             $t->integer('plazo_pago_default')->nullable();
-            $t->string('mail_envio_factura', 150)->nullable();
+            $t->string('mail_envio_factura', 500)->nullable();
             $t->string('contacto_envio_factura', 150)->nullable();
             $t->string('telefono_contacto_proveedores', 50)->nullable();
-            $t->string('mail_gestion_cobranza', 150)->nullable();
+            $t->string('mail_gestion_cobranza', 500)->nullable();
             $t->string('contacto_gestion_cobranza', 150)->nullable();
             $t->string('telefono_contacto_cobranza', 50)->nullable();
             $t->text('observaciones')->nullable();
@@ -87,6 +95,8 @@ final class TestSchema
             $t->text('descripcion')->nullable();
             $t->text('template_factura')->nullable();
             $t->string('tipo_factura_default', 20)->default('A');
+            $t->boolean('facturacion_automatica')->nullable();
+            $t->boolean('recordatorios_clientes')->nullable();
             $t->string('moneda', 3)->default('ARS');
             $t->decimal('importe_base', 15, 2);
             $t->decimal('iva_porcentaje', 5, 2)->default(21.00);
@@ -123,6 +133,8 @@ final class TestSchema
             $t->string('etiqueta', 100)->nullable();
             $t->boolean('es_proporcional')->default(false);
             $t->unsignedInteger('dias_cubiertos')->nullable();
+            $t->boolean('facturacion_automatica')->nullable();
+            $t->boolean('recordatorios_clientes')->nullable();
             $t->text('observaciones')->nullable();
             $t->dateTime('created_at');
             $t->dateTime('updated_at');
@@ -157,10 +169,10 @@ final class TestSchema
             $t->integer('plazo_pago')->nullable();
             $t->date('fecha_pago')->nullable();
             $t->string('direccion', 255)->nullable();
-            $t->string('mail_envio_factura', 150)->nullable();
+            $t->string('mail_envio_factura', 500)->nullable();
             $t->string('contacto_envio_factura', 150)->nullable();
             $t->string('telefono_contacto_proveedores', 50)->nullable();
-            $t->string('mail_gestion_cobranza', 150)->nullable();
+            $t->string('mail_gestion_cobranza', 500)->nullable();
             $t->string('contacto_gestion_cobranza', 150)->nullable();
             $t->string('telefono_contacto_cobranza', 50)->nullable();
             $t->text('observaciones')->nullable();
@@ -241,6 +253,7 @@ final class TestSchema
             $t->decimal('importe_anterior', 15, 2);
             $t->decimal('importe_nuevo', 15, 2);
             $t->decimal('porcentaje_variacion', 8, 4)->nullable();
+            $t->text('componentes')->nullable();
             $t->boolean('aplicado')->default(false);
             $t->dateTime('aplicado_at')->nullable();
             $t->unsignedBigInteger('aplicado_por')->nullable();
@@ -249,6 +262,38 @@ final class TestSchema
             $t->dateTime('created_at');
             $t->dateTime('updated_at');
             $t->foreign('servicio_id')->references('id')->on('servicios')->cascadeOnDelete();
+        });
+
+        $schema->create('servicio_componentes', function (Blueprint $t): void {
+            $t->bigIncrements('id');
+            $t->unsignedBigInteger('servicio_id');
+            $t->unsignedInteger('orden')->default(1);
+            $t->string('nombre', 150);
+            $t->string('tipo', 20)->default('fijo');
+            $t->decimal('importe', 15, 2)->default(0);
+            $t->string('unidad', 30)->nullable();
+            $t->text('detalle')->nullable();
+            $t->boolean('activo')->default(true);
+            $t->dateTime('created_at');
+            $t->dateTime('updated_at');
+            $t->foreign('servicio_id')->references('id')->on('servicios')->cascadeOnDelete();
+        });
+
+        $schema->create('factura_componentes', function (Blueprint $t): void {
+            $t->bigIncrements('id');
+            $t->unsignedBigInteger('factura_id');
+            $t->unsignedBigInteger('servicio_componente_id')->nullable();
+            $t->unsignedInteger('orden')->default(1);
+            $t->string('nombre', 150);
+            $t->string('tipo', 20)->default('fijo');
+            $t->decimal('cantidad', 12, 2)->nullable();
+            $t->decimal('precio_unitario', 15, 2)->nullable();
+            $t->decimal('importe', 15, 2);
+            $t->text('detalle')->nullable();
+            $t->dateTime('created_at');
+            $t->dateTime('updated_at');
+            $t->foreign('factura_id')->references('id')->on('facturas_venta')->cascadeOnDelete();
+            $t->foreign('servicio_componente_id')->references('id')->on('servicio_componentes')->nullOnDelete();
         });
 
         $schema->create('notificaciones_enviadas', function (Blueprint $t): void {
@@ -262,6 +307,118 @@ final class TestSchema
             $t->text('error_msg')->nullable();
             $t->dateTime('created_at');
             $t->unique(['entidad', 'entidad_id', 'tipo', 'dias_ref'], 'uq_ne_idem');
+        });
+
+        $schema->create('extractos', function (Blueprint $t): void {
+            $t->bigIncrements('id');
+            $t->string('banco', 80);
+            $t->string('cuenta', 80)->nullable();
+            $t->date('periodo_desde')->nullable();
+            $t->date('periodo_hasta')->nullable();
+            $t->string('nombre_archivo', 255);
+            $t->string('mime_type', 100)->default('application/pdf');
+            $t->unsignedBigInteger('tamanio_bytes')->default(0);
+            $t->char('sha256', 64);
+            $t->unsignedInteger('paginas')->default(0);
+            $t->string('almacen', 10)->default('drive');
+            $t->string('drive_file_id', 100)->nullable();
+            $t->string('ruta_local', 255)->nullable();
+            $t->text('observaciones')->nullable();
+            $t->unsignedBigInteger('uploaded_by');
+            $t->dateTime('created_at');
+            $t->dateTime('updated_at');
+            $t->dateTime('deleted_at')->nullable();
+            $t->foreign('uploaded_by')->references('id')->on('users');
+        });
+
+        $schema->create('extracto_lineas', function (Blueprint $t): void {
+            $t->bigIncrements('id');
+            $t->unsignedBigInteger('extracto_id');
+            $t->unsignedInteger('pagina');
+            $t->unsignedInteger('orden');
+            $t->string('texto', 600);
+            $t->decimal('x0', 7, 5)->default(0);
+            $t->decimal('y0', 7, 5)->default(0);
+            $t->decimal('x1', 7, 5)->default(0);
+            $t->decimal('y1', 7, 5)->default(0);
+            $t->boolean('es_movimiento')->default(false);
+            $t->date('fecha')->nullable();
+            $t->decimal('importe', 15, 2)->nullable();
+            $t->string('tipo', 15)->nullable();
+            $t->decimal('saldo', 15, 2)->nullable();
+            $t->foreign('extracto_id')->references('id')->on('extractos')->cascadeOnDelete();
+        });
+
+        $schema->create('cobranza_propuestas', function (Blueprint $t): void {
+            $t->bigIncrements('id');
+            $t->unsignedBigInteger('factura_id');
+            $t->string('disposicion', 20);
+            $t->string('estado', 15)->default('pendiente');
+            $t->string('origen', 10)->default('manual');
+            $t->unsignedBigInteger('extracto_linea_id')->nullable();
+            $t->date('mov_fecha')->nullable();
+            $t->decimal('mov_importe', 15, 2)->nullable();
+            $t->string('mov_texto', 600)->nullable();
+            $t->string('mov_banco', 80)->nullable();
+            $t->decimal('importe_imputado', 15, 2)->nullable();
+            $t->decimal('retenciones', 15, 2)->nullable();
+            $t->text('criterio')->nullable();
+            $t->text('nota_revision')->nullable();
+            $t->text('aplicado')->nullable();
+            $t->unsignedBigInteger('created_by');
+            $t->unsignedBigInteger('revisado_por')->nullable();
+            $t->dateTime('revisado_at')->nullable();
+            $t->dateTime('created_at');
+            $t->dateTime('updated_at');
+            $t->foreign('factura_id')->references('id')->on('facturas_venta')->cascadeOnDelete();
+            $t->foreign('extracto_linea_id')->references('id')->on('extracto_lineas')->nullOnDelete();
+            $t->foreign('created_by')->references('id')->on('users');
+            $t->foreign('revisado_por')->references('id')->on('users')->nullOnDelete();
+        });
+
+        $schema->create('oauth_clientes', function (Blueprint $t): void {
+            $t->bigIncrements('id');
+            $t->string('client_id', 64)->unique('uq_oauthcli_client');
+            $t->string('nombre', 120);
+            $t->text('redirect_uris');
+            $t->string('created_ip', 45)->nullable();
+            $t->dateTime('created_at');
+            $t->dateTime('updated_at');
+        });
+
+        $schema->create('oauth_conexiones', function (Blueprint $t): void {
+            $t->bigIncrements('id');
+            $t->unsignedBigInteger('oauth_cliente_id');
+            $t->unsignedBigInteger('user_id');
+            $t->char('access_hash', 64)->unique('uq_oauthcon_access');
+            $t->dateTime('access_expires_at');
+            $t->char('refresh_hash', 64)->unique('uq_oauthcon_refresh');
+            $t->dateTime('refresh_expires_at');
+            $t->char('refresh_anterior_hash', 64)->nullable();
+            $t->dateTime('revocada_at')->nullable();
+            $t->string('motivo_revocacion', 40)->nullable();
+            $t->dateTime('ultimo_uso_at')->nullable();
+            $t->string('ultimo_uso_ip', 45)->nullable();
+            $t->dateTime('created_at');
+            $t->dateTime('updated_at');
+            $t->foreign('oauth_cliente_id')->references('id')->on('oauth_clientes')->cascadeOnDelete();
+            $t->foreign('user_id')->references('id')->on('users')->cascadeOnDelete();
+        });
+
+        $schema->create('oauth_codigos', function (Blueprint $t): void {
+            $t->bigIncrements('id');
+            $t->char('codigo_hash', 64)->unique('uq_oauthcod_hash');
+            $t->unsignedBigInteger('oauth_cliente_id');
+            $t->unsignedBigInteger('user_id');
+            $t->string('redirect_uri', 500);
+            $t->string('code_challenge', 128);
+            $t->dateTime('expires_at');
+            $t->dateTime('usado_at')->nullable();
+            $t->unsignedBigInteger('oauth_conexion_id')->nullable();
+            $t->dateTime('created_at');
+            $t->foreign('oauth_cliente_id')->references('id')->on('oauth_clientes')->cascadeOnDelete();
+            $t->foreign('user_id')->references('id')->on('users')->cascadeOnDelete();
+            $t->foreign('oauth_conexion_id')->references('id')->on('oauth_conexiones')->nullOnDelete();
         });
     }
 }

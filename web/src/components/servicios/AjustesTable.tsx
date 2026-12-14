@@ -52,8 +52,24 @@ export function AjustesTable({ ajustes, moneda, servicio, onChanged }: AjustesTa
                 <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-neutral-600">
                   {money(a.importe_anterior, moneda)}
                 </td>
-                <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                  {money(a.importe_nuevo, moneda)}
+                <td className="px-4 py-3 text-right tabular-nums">
+                  <span className="whitespace-nowrap">{money(a.importe_nuevo, moneda)}</span>
+                  {a.componentes && a.componentes.length > 0 && (
+                    <ul className="mt-1 space-y-0.5 text-xs text-neutral-500">
+                      {a.componentes
+                        .filter((c) => c.tipo !== 'variable_importe')
+                        .map((c, i) => (
+                          <li key={c.componente_id ?? 'nuevo-' + i} className="whitespace-nowrap">
+                            {c.nombre}:{' '}
+                            {c.eliminar
+                              ? 'se quita'
+                              : c.componente_id === null
+                                ? 'nuevo, ' + money(c.importe_nuevo, moneda)
+                                : money(c.importe_anterior, moneda) + ' → ' + money(c.importe_nuevo, moneda)}
+                          </li>
+                        ))}
+                    </ul>
+                  )}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
                   {a.porcentaje_variacion !== null ? (

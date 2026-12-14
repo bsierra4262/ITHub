@@ -19,6 +19,7 @@ import {
   contarFiltrosActivos,
 } from '@/components/ui/filtros';
 import { EstadoBadge } from '@/components/facturas/EstadoBadge';
+import { FacturasTabs } from '@/components/facturas/FacturasTabs';
 import { useFacturas, buildFacturasQuery, type FacturasFilters } from '@/hooks/useFacturas';
 import { useClientesTodos } from '@/hooks/useClientes';
 import { useUsuariosOpciones } from '@/hooks/useUsuarios';
@@ -110,6 +111,7 @@ export default function FacturasPage() {
 
   return (
     <AppShell title="Facturas">
+      <FacturasTabs activa="emitidas" />
       <div className="mb-4 flex flex-wrap justify-end gap-2">
         <Button
           variant="ghost"

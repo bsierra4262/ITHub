@@ -48,6 +48,8 @@ api/storage/exports/*
 !api/storage/exports/.gitkeep
 api/storage/imports/*
 !api/storage/imports/.gitkeep
+api/storage/extractos/*
+!api/storage/extractos/.gitkeep
 api/storage/ratelimit/*
 !api/storage/ratelimit/.gitkeep
 api/storage/credentials/*
@@ -62,6 +64,8 @@ api/.php-cs-fixer.cache
 # ============================================================
 web/node_modules/
 web/.next/
+# pdf.js copiado desde node_modules por scripts/copy-pdfjs.mjs
+web/public/pdfjs/
 web/out/
 web/build/
 web/dist/

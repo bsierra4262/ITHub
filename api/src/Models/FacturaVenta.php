@@ -175,4 +175,10 @@ final class FacturaVenta extends Model
     {
         return $this->belongsTo(ServicioCuota::class, 'servicio_cuota_id');
     }
+
+    /** Desglose por componente (solo facturas generadas desde servicios con componentes). */
+    public function componentes(): HasMany
+    {
+        return $this->hasMany(FacturaComponente::class, 'factura_id')->orderBy('orden')->orderBy('id');
+    }
 }

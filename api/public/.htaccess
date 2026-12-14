@@ -27,8 +27,10 @@
     RewriteRule ^ index.php [QSA,L]
 </IfModule>
 
-# Ocultar archivos sensibles si llegaran a copiarse a public/ por error
-<FilesMatch "(^\.|\.env|\.git|\.htaccess|composer\.|phinx\.|\.md$|\.log$)">
+# Ocultar archivos sensibles si llegaran a copiarse a public/ por error.
+# Excepción: /.well-known/ (descubrimiento OAuth del conector MCP, RFC 8414 / 9728),
+# que no es un archivo: lo responde el front controller.
+<FilesMatch "(^\.(?!well-known)|\.env|\.git|\.htaccess|composer\.|phinx\.|\.md$|\.log$)">
     Require all denied
 </FilesMatch>
 

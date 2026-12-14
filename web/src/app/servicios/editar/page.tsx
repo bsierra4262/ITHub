@@ -15,6 +15,8 @@ import {
 } from '@/components/servicios/ServicioEditForm';
 import { useServicio, useServicioMutations } from '@/hooks/useServicios';
 import { useAuthStore } from '@/stores/auth';
+import type { ComponentePayload } from '@/lib/componentes';
+import type { PreferenciasServicio } from '@/components/servicios/PreferenciasServicioFields';
 
 export default function EditarServicioPage() {
   return (
@@ -42,14 +44,25 @@ function EditarServicioInner() {
     );
   }
 
-  async function onSubmit(data: ServicioEditValues) {
+  async function onSubmit(
+    data: ServicioEditValues,
+    componentes: ComponentePayload[] | null,
+    preferencias: PreferenciasServicio,
+  ) {
     const payload: Record<string, unknown> = {
       nombre: data.nombre,
       descripcion: data.descripcion || null,
       observaciones: data.observaciones || null,
       template_factura: data.template_factura || null,
+      // null = sigue la configuración general
+      facturacion_automatica: preferencias.facturacion_automatica,
+      recordatorios_clientes: preferencias.recordatorios_clientes,
     };
-    if (data.importe_base) payload.importe_base = Number(data.importe_base);
+    // Con desglose el importe base lo define la suma de los fijos (lo calcula el backend)
+    if (componentes !== null) payload.componentes = componentes;
+    if (data.importe_base && !(componentes && componentes.length > 0)) {
+      payload.importe_base = Number(data.importe_base);
+    }
     if (data.iva_porcentaje !== '') payload.iva_porcentaje = Number(data.iva_porcentaje);
     if (data.tipo_factura_default) payload.tipo_factura_default = data.tipo_factura_default;
     if (data.fecha_inicio) payload.fecha_inicio = data.fecha_inicio;

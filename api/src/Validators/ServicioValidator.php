@@ -56,6 +56,17 @@ final class ServicioValidator
             $errors['moneda'] = 'Permitidos: ' . implode(', ', Servicio::MONEDAS);
         }
 
+        // Componentes (opcional, solo mantenimiento): si vienen, el importe_base
+        // es la suma de los fijos y no hace falta mandarlo.
+        $componentes = self::validateComponentes($data['componentes'] ?? null, $errors);
+        if ($componentes !== null && $componentes !== []) {
+            if ($tipo !== Servicio::TIPO_MANTENIMIENTO) {
+                $errors['componentes'] = 'Solo los servicios de mantenimiento admiten componentes';
+            } else {
+                $data['importe_base'] = self::sumaFijos($componentes);
+            }
+        }
+
         if (!isset($data['importe_base']) || !is_numeric($data['importe_base']) || (float) $data['importe_base'] <= 0) {
             $errors['importe_base'] = 'Requerido, mayor a 0';
         }
@@ -117,11 +128,139 @@ final class ServicioValidator
             }
         }
 
+        // Preferencias (true / false / null = hereda de la configuración global)
+        $preferencias = self::validatePreferencias($data, $errors);
+
         if (!empty($errors)) {
             throw new ValidationException('Datos inválidos', $errors);
         }
 
-        return self::normalize($data);
+        $out = self::normalize($data);
+        $out['servicio'] = array_merge($out['servicio'], $preferencias);
+        $out['componentes'] = $componentes ?? [];
+        return $out;
+    }
+
+    /**
+     * Overrides de facturación automática y recordatorios al cliente.
+     * Solo devuelve las claves que vinieron en el payload.
+     *
+     * @param array<string,mixed> $data
+     * @param array<string,string> $errors
+     * @return array<string, ?bool>
+     */
+    private static function validatePreferencias(array $data, array &$errors): array
+    {
+        $out = [];
+        foreach (['facturacion_automatica', 'recordatorios_clientes'] as $f) {
+            if (!array_key_exists($f, $data)) {
+                continue;
+            }
+            [$ok, $valor] = \ITHub\Api\Services\PreferenciasFacturacion::parsearOverride($data[$f]);
+            if (!$ok) {
+                $errors[$f] = 'Valores permitidos: true, false o null (heredar)';
+                continue;
+            }
+            $out[$f] = $valor;
+        }
+        return $out;
+    }
+
+    /**
+     * Valida la lista de componentes de un servicio.
+     *
+     * Cada item: {id?, nombre, tipo, importe, unidad?, detalle?}
+     *  - fijo: importe mensual > 0
+     *  - variable_cantidad: importe = precio unitario > 0
+     *  - variable_importe: sin importe (se carga al facturar)
+     * Si la lista no está vacía tiene que haber al menos un componente fijo.
+     *
+     * @param array<string,string> $errors
+     * @return array<int, array{id: ?int, orden: int, nombre: string, tipo: string, importe: float, unidad: ?string, detalle: ?string}>|null
+     *         null si no vino la clave
+     */
+    public static function validateComponentes(mixed $raw, array &$errors): ?array
+    {
+        if ($raw === null) {
+            return null;
+        }
+        if (!is_array($raw)) {
+            $errors['componentes'] = 'Debe ser una lista';
+            return null;
+        }
+        if (count($raw) > 20) {
+            $errors['componentes'] = 'Máximo 20 componentes';
+            return null;
+        }
+
+        $tipos = \ITHub\Api\Models\ServicioComponente::TIPOS;
+        $out = [];
+        $hayFijo = false;
+        foreach (array_values($raw) as $i => $item) {
+            if (!is_array($item)) {
+                $errors["componentes.{$i}"] = 'Formato inválido';
+                continue;
+            }
+            $nombre = trim((string) ($item['nombre'] ?? ''));
+            if ($nombre === '' || mb_strlen($nombre) > 150) {
+                $errors["componentes.{$i}.nombre"] = 'Requerido, hasta 150 caracteres';
+            }
+            $tipo = (string) ($item['tipo'] ?? '');
+            if (!in_array($tipo, $tipos, true)) {
+                $errors["componentes.{$i}.tipo"] = 'Tipo inválido. Valores: ' . implode(', ', $tipos);
+            }
+
+            $importe = 0.0;
+            if ($tipo !== \ITHub\Api\Models\ServicioComponente::TIPO_VARIABLE_IMPORTE) {
+                if (!isset($item['importe']) || !is_numeric($item['importe']) || (float) $item['importe'] <= 0) {
+                    $errors["componentes.{$i}.importe"] = $tipo === \ITHub\Api\Models\ServicioComponente::TIPO_VARIABLE_CANTIDAD
+                        ? 'Precio unitario requerido, mayor a 0'
+                        : 'Importe requerido, mayor a 0';
+                } else {
+                    $importe = round((float) $item['importe'], 2);
+                }
+            }
+            if ($tipo === \ITHub\Api\Models\ServicioComponente::TIPO_FIJO) {
+                $hayFijo = true;
+            }
+
+            $detalle = isset($item['detalle']) && is_string($item['detalle']) && trim($item['detalle']) !== ''
+                ? trim($item['detalle']) : null;
+            if ($detalle !== null && (mb_strlen($detalle) > 2000 || preg_match('/<\s*(script|iframe|object|embed)\b/i', $detalle))) {
+                $errors["componentes.{$i}.detalle"] = 'Contenido no permitido o demasiado largo (máximo 2000)';
+            }
+            $unidad = isset($item['unidad']) && is_string($item['unidad']) && trim($item['unidad']) !== ''
+                ? mb_substr(trim($item['unidad']), 0, 30) : null;
+
+            $out[] = [
+                'id' => isset($item['id']) && is_numeric($item['id']) && (int) $item['id'] > 0 ? (int) $item['id'] : null,
+                'orden' => $i + 1,
+                'nombre' => $nombre,
+                'tipo' => $tipo,
+                'importe' => $importe,
+                'unidad' => $tipo === \ITHub\Api\Models\ServicioComponente::TIPO_VARIABLE_CANTIDAD ? $unidad : null,
+                'detalle' => $detalle,
+            ];
+        }
+
+        if ($out !== [] && !$hayFijo) {
+            $errors['componentes'] = 'Tiene que haber al menos un componente fijo';
+        }
+        return $out;
+    }
+
+    /**
+     * @param array<int, array{tipo: string, importe: float}> $componentes
+     */
+    public static function sumaFijos(array $componentes): float
+    {
+        $suma = 0.0;
+        foreach ($componentes as $c) {
+            if ($c['tipo'] === \ITHub\Api\Models\ServicioComponente::TIPO_FIJO) {
+                $suma += (float) $c['importe'];
+            }
+        }
+        return round($suma, 2);
     }
 
     /**
@@ -198,6 +337,13 @@ final class ServicioValidator
             }
         }
 
+        // Componentes: lista completa (los que no vengan se desactivan). [] = quitar el desglose.
+        $componentes = array_key_exists('componentes', $data)
+            ? (self::validateComponentes($data['componentes'] ?? [], $errors) ?? [])
+            : null;
+
+        $preferencias = self::validatePreferencias($data, $errors);
+
         // Campos PROHIBIDOS de cambiar en update
         $prohibidos = ['cliente_id', 'tipo', 'moneda'];
         foreach ($prohibidos as $f) {
@@ -210,7 +356,10 @@ final class ServicioValidator
             throw new ValidationException('Datos inválidos', $errors);
         }
 
-        $clean = [];
+        $clean = $preferencias;
+        if ($componentes !== null) {
+            $clean['componentes'] = $componentes;
+        }
         $stringFields = ['nombre', 'descripcion', 'observaciones', 'template_factura'];
         foreach ($stringFields as $f) {
             if (array_key_exists($f, $data)) {

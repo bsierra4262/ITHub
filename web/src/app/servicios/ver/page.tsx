@@ -13,8 +13,9 @@ import { CronogramaTable } from '@/components/servicios/CronogramaTable';
 import { AjustesTable } from '@/components/servicios/AjustesTable';
 import { ServicioActions } from '@/components/servicios/ServicioActions';
 import { CrearAjusteButton } from '@/components/servicios/AjusteActions';
-import { useServicio } from '@/hooks/useServicios';
+import { useServicio, usePreferenciasFacturacion } from '@/hooks/useServicios';
 import { money, date } from '@/lib/format';
+import { componentesActivos, labelTipoComponente } from '@/lib/componentes';
 import { cn } from '@/lib/utils';
 
 type Tab = 'resumen' | 'cronograma' | 'ajustes';
@@ -151,9 +152,24 @@ function ServicioVerInner() {
   );
 }
 
+/** "Automática" si está fijado en el servicio, o "Manual (según configuración general)" si hereda. */
+function textoPreferencia(
+  propio: boolean | null,
+  global: boolean | undefined,
+  si: string,
+  no: string,
+): string {
+  if (propio !== null) return `${propio ? si : no} (definido en este servicio)`;
+  if (global === undefined) return 'Según configuración general';
+  return `${global ? si : no} (según configuración general)`;
+}
+
 function ResumenTab({ servicio }: { servicio: NonNullable<ReturnType<typeof useServicio>['data']> }) {
   const esMantenimiento = servicio.tipo === 'mantenimiento';
   const esIndefinido = esMantenimiento && servicio.fecha_fin === null;
+  const componentes = componentesActivos(servicio.componentes);
+  const hayVariables = componentes.some((c) => c.tipo !== 'fijo');
+  const globales = usePreferenciasFacturacion();
 
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -234,6 +250,82 @@ function ResumenTab({ servicio }: { servicio: NonNullable<ReturnType<typeof useS
                 : 'Usa default global'}
             </Dt>
           </Dl>
+        </Card>
+      )}
+
+      <Card className="p-5">
+        <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-neutral-500">
+          Facturación automática y avisos
+        </h3>
+        <Dl>
+          <Dt label="Facturación de las cuotas">
+            {hayVariables
+              ? 'Manual (tiene componentes variables)'
+              : textoPreferencia(
+                  servicio.facturacion_automatica ?? null,
+                  globales?.facturacion_automatica,
+                  'Automática',
+                  'Manual',
+                )}
+          </Dt>
+          <Dt label="Recordatorios al cliente">
+            {textoPreferencia(
+              servicio.recordatorios_clientes ?? null,
+              globales?.recordatorios_clientes,
+              'Se envían',
+              'No se envían',
+            )}
+          </Dt>
+        </Dl>
+        <p className="mt-3 text-xs text-neutral-500">
+          Se cambian editando el servicio. Para una cuota puntual, desde{' '}
+          <Link href="/facturas/proximas" className="text-primary hover:underline">
+            Facturas → Próximas a facturar
+          </Link>
+          .
+        </p>
+      </Card>
+
+      {componentes.length > 0 && (
+        <Card className="p-5 md:col-span-2">
+          <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-neutral-500">
+            Componentes
+          </h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-neutral-200 text-left text-xs uppercase tracking-wide text-neutral-500">
+                  <th className="py-2 pr-4 font-medium">Componente</th>
+                  <th className="py-2 pr-4 font-medium">Tipo</th>
+                  <th className="py-2 pr-4 text-right font-medium">Importe</th>
+                  <th className="py-2 font-medium">Renglón de factura</th>
+                </tr>
+              </thead>
+              <tbody>
+                {componentes.map((c) => (
+                  <tr key={c.id} className="border-b border-neutral-100 align-top last:border-0">
+                    <td className="py-2 pr-4 font-medium text-neutral-900">{c.nombre}</td>
+                    <td className="py-2 pr-4 text-neutral-600">{labelTipoComponente(c.tipo)}</td>
+                    <td className="py-2 pr-4 text-right font-mono text-neutral-900">
+                      {c.tipo === 'fijo' && money(c.importe, servicio.moneda)}
+                      {c.tipo === 'variable_cantidad' &&
+                        `${money(c.importe, servicio.moneda)} / ${c.unidad ?? 'unidad'}`}
+                      {c.tipo === 'variable_importe' && (
+                        <span className="font-sans text-neutral-500">se carga al facturar</span>
+                      )}
+                    </td>
+                    <td className="whitespace-pre-wrap py-2 text-neutral-600">{c.detalle ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 text-xs text-neutral-500">
+            El importe por cuota es la suma de los fijos.
+            {hayVariables &&
+              ' Como tiene componentes variables, las cuotas no se facturan solas: esperan la carga del mes en Cronograma → Facturar.'}{' '}
+            Los importes se cambian con un ajuste de precio.
+          </p>
         </Card>
       )}
 

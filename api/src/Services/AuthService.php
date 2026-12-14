@@ -7,6 +7,7 @@ namespace ITHub\Api\Services;
 use ITHub\Api\Exceptions\AuthException;
 use ITHub\Api\Exceptions\ValidationException;
 use ITHub\Api\Models\Auditoria;
+use ITHub\Api\Models\OauthConexion;
 use ITHub\Api\Models\RefreshToken;
 use ITHub\Api\Models\User;
 use Psr\Container\ContainerInterface;
@@ -333,6 +334,10 @@ final class AuthService
         RefreshToken::where('user_id', $user->id)
             ->whereNull('revoked_at')
             ->update(['revoked_at' => date('Y-m-d H:i:s')]);
+        // También las conexiones de Claude (conector MCP): hay que volver a autorizarlas
+        OauthConexion::where('user_id', $user->id)
+            ->whereNull('revocada_at')
+            ->update(['revocada_at' => date('Y-m-d H:i:s'), 'motivo_revocacion' => 'cambio_password']);
 
         $this->audit->log($user->id, 'user', $user->id, Auditoria::ACCION_CAMBIO_PASSWORD, [], $request);
     }

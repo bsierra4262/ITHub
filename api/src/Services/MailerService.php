@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ITHub\Api\Services;
 
+use ITHub\Api\Helpers\EmailList;
 use PHPMailer\PHPMailer\Exception as MailerException;
 use PHPMailer\PHPMailer\PHPMailer;
 use Psr\Container\ContainerInterface;
@@ -72,10 +73,13 @@ final class MailerService
 
         $mail->setFrom($cfg['from'], $cfg['from_name'] ?? 'ITHub');
 
-        foreach ($to as $addr) {
-            if (filter_var($addr, FILTER_VALIDATE_EMAIL)) {
-                $mail->addAddress($addr);
-            }
+        // Cada entrada puede ser una lista "a@x; b@y" (campos de mail de clientes)
+        $destinatarios = EmailList::validos($to);
+        if ($destinatarios === []) {
+            throw new MailerException('Sin destinatarios válidos');
+        }
+        foreach ($destinatarios as $addr) {
+            $mail->addAddress($addr);
         }
         $ccCombined = array_merge($cc, $this->parseEmailList($cfg['cc_emails'] ?? []));
         foreach (array_unique($ccCombined) as $ccAddr) {

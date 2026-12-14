@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm, useFieldArray, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Save, X, Plus, Trash2, AlertCircle } from 'lucide-react';
@@ -13,9 +13,27 @@ import { servicioCreateSchema, type ServicioCreateData } from '@/lib/servicio-sc
 import { TIPOS_FACTURA } from '@/lib/cliente-schema';
 import { useClientesActivos } from '@/hooks/useClientes';
 import { useFormDraft } from '@/hooks/useFormDraft';
+import { ComponentesEditor } from '@/components/servicios/ComponentesEditor';
+import {
+  PREFERENCIAS_HEREDADAS,
+  PreferenciasServicioFields,
+  type PreferenciasServicio,
+} from '@/components/servicios/PreferenciasServicioFields';
+import {
+  draftsToPayload,
+  sumaFijosDrafts,
+  validarDrafts,
+  type ComponenteDraft,
+  type ComponentePayload,
+} from '@/lib/componentes';
 
 export interface ServicioFormProps {
-  onSubmit: (data: ServicioCreateData) => Promise<void> | void;
+  /** `componentes` viene vacío si el servicio no se desglosa (o es un proyecto). */
+  onSubmit: (
+    data: ServicioCreateData,
+    componentes: ComponentePayload[],
+    preferencias: PreferenciasServicio,
+  ) => Promise<void> | void;
   onCancel: () => void;
   defaultClienteId?: number;
   /** Si se pasa, lo tipeado se guarda como borrador en sessionStorage (ver useFormDraft) */
@@ -62,6 +80,36 @@ export function ServicioForm({ onSubmit, onCancel, defaultClienteId, draftKey }:
   const cuotas = watch('cuotas') ?? [];
   const sumaPct = cuotas.reduce((s, c) => s + (Number(c?.porcentaje) || 0), 0);
 
+  // Desglose en componentes (solo mantenimiento). Con componentes, el importe
+  // base es la suma de los fijos y el campo queda de solo lectura.
+  const [componentes, setComponentes] = useState<ComponenteDraft[]>([]);
+  const [errorComponentes, setErrorComponentes] = useState<string | null>(null);
+  const conComponentes = tipo === 'mantenimiento' && componentes.length > 0;
+  const sumaFijos = sumaFijosDrafts(componentes);
+  const conVariables = conComponentes && componentes.some((c) => c.tipo !== 'fijo');
+
+  // Facturación automática / recordatorios: por defecto siguen la configuración general
+  const [preferencias, setPreferencias] = useState<PreferenciasServicio>(PREFERENCIAS_HEREDADAS);
+
+  useEffect(() => {
+    if (conComponentes) {
+      setValue('importe_base', sumaFijos, { shouldValidate: sumaFijos > 0 });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conComponentes, sumaFijos]);
+
+  const submit = handleSubmit((data) => {
+    const lista = data.tipo === 'mantenimiento' ? componentes : [];
+    const err = validarDrafts(lista);
+    setErrorComponentes(err);
+    if (err) return;
+    return onSubmit(data, draftsToPayload(lista), {
+      ...preferencias,
+      // Con variables la facturación es siempre manual: no tiene sentido guardar un override
+      facturacion_automatica: conVariables ? null : preferencias.facturacion_automatica,
+    });
+  });
+
   // Si se cambia el tipo, limpiar campos no aplicables para que el server no rechace
   useEffect(() => {
     if (tipo === 'proyecto') {
@@ -86,7 +134,7 @@ export function ServicioForm({ onSubmit, onCancel, defaultClienteId, draftKey }:
   }, [tipo]);
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+    <form onSubmit={submit} className="space-y-4">
       {/* ============ Tipo + Cliente ============ */}
       <Card className="p-5">
         <h3 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">
@@ -161,6 +209,7 @@ export function ServicioForm({ onSubmit, onCancel, defaultClienteId, draftKey }:
             }
             required
             error={errors.importe_base?.message}
+            hint={conComponentes ? 'Suma de los componentes fijos' : undefined}
           >
             <Input
               type="number"
@@ -168,6 +217,9 @@ export function ServicioForm({ onSubmit, onCancel, defaultClienteId, draftKey }:
               min={0}
               {...register('importe_base')}
               placeholder="0.00"
+              readOnly={conComponentes}
+              tabIndex={conComponentes ? -1 : undefined}
+              className={conComponentes ? 'bg-neutral-50' : undefined}
             />
           </Field>
 
@@ -252,6 +304,24 @@ export function ServicioForm({ onSubmit, onCancel, defaultClienteId, draftKey }:
               <Input type="number" min={0} {...register('aviso_dias_previos')} />
             </Field>
           </div>
+        </Card>
+      )}
+
+      {/* ============ MANTENIMIENTO: componentes ============ */}
+      {tipo === 'mantenimiento' && (
+        <Card className="p-5">
+          <h3 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">
+            Componentes (opcional)
+          </h3>
+          <ComponentesEditor
+            value={componentes}
+            onChange={(next) => {
+              setComponentes(next);
+              setErrorComponentes(null);
+            }}
+            moneda={moneda}
+            error={errorComponentes}
+          />
         </Card>
       )}
 
@@ -367,6 +437,18 @@ export function ServicioForm({ onSubmit, onCancel, defaultClienteId, draftKey }:
           </p>
         </Card>
       )}
+
+      {/* ============ Facturación automática y avisos ============ */}
+      <Card className="p-5">
+        <h3 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">
+          Facturación automática y avisos
+        </h3>
+        <PreferenciasServicioFields
+          value={preferencias}
+          onChange={setPreferencias}
+          tieneVariables={conVariables}
+        />
+      </Card>
 
       {/* ============ Template de factura ============ */}
       <Card className="p-5">

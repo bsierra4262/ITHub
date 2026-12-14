@@ -7,6 +7,7 @@ namespace ITHub\Api\Services;
 use Illuminate\Database\Capsule\Manager as Capsule;
 use ITHub\Api\Models\Auditoria;
 use ITHub\Api\Models\Cliente;
+use ITHub\Api\Models\FacturaComponente;
 use ITHub\Api\Models\FacturaVenta;
 use ITHub\Api\Models\Servicio;
 use ITHub\Api\Models\ServicioCuota;
@@ -19,6 +20,11 @@ use Psr\Log\LoggerInterface;
  * Reglas:
  *  - Sólo cuotas con estado=pendiente y fecha_prevista <= hoy.
  *  - Sólo de servicios con estado=activo y no eliminados.
+ *  - NO se facturan solas las cuotas de servicios con componentes variables
+ *    (horas extra, importes libres): quedan pendientes ("listas para facturar")
+ *    hasta que alguien cargue los valores del mes y las facture a mano.
+ *  - Tampoco las que están en modo manual según la preferencia efectiva
+ *    cuota → servicio → global (ver PreferenciasFacturacion).
  *  - Sólo de clientes activos.
  *  - numero_factura placeholder: `AUTO-{cuota_id}` — el admin debe
  *    reemplazarlo al marcar la factura como enviada.
@@ -43,11 +49,6 @@ use Psr\Log\LoggerInterface;
  */
 final class FacturacionAutomaticaService
 {
-    private const MESES_ES = [
-        1 => 'Enero', 2 => 'Febrero', 3 => 'Marzo', 4 => 'Abril', 5 => 'Mayo', 6 => 'Junio',
-        7 => 'Julio', 8 => 'Agosto', 9 => 'Septiembre', 10 => 'Octubre', 11 => 'Noviembre', 12 => 'Diciembre',
-    ];
-
     public function __construct(
         private readonly AuditoriaService $audit,
         private readonly LoggerInterface $logger
@@ -55,13 +56,15 @@ final class FacturacionAutomaticaService
     }
 
     /**
-     * @return array{cuotas_procesadas:int, facturas_creadas:int, errores:int, detalles:array<int,string>}
+     * @return array{cuotas_procesadas:int, facturas_creadas:int, esperan_carga:int, en_manual:int, errores:int, detalles:array<int,string>}
      */
     public function procesar(): array
     {
         $resumen = [
             'cuotas_procesadas' => 0,
             'facturas_creadas' => 0,
+            'esperan_carga' => 0,
+            'en_manual' => 0,
             'errores' => 0,
             'detalles' => [],
         ];
@@ -69,8 +72,8 @@ final class FacturacionAutomaticaService
         $hoy = date('Y-m-d');
 
         // Cuotas elegibles: pendientes, fecha llegó, servicio activo
-        $cuotas = ServicioCuota::query()
-            ->with(['servicio.cliente'])
+        $elegibles = ServicioCuota::query()
+            ->with(['servicio.cliente', 'servicio.componentes'])
             ->where('estado', ServicioCuota::ESTADO_PENDIENTE)
             ->whereDate('fecha_prevista', '<=', $hoy)
             ->whereHas('servicio', function ($q): void {
@@ -79,6 +82,23 @@ final class FacturacionAutomaticaService
             })
             ->orderBy('fecha_prevista', 'asc')
             ->get();
+
+        // Solo se facturan solas las cuotas cuya preferencia efectiva es automática.
+        // Las de servicios con componentes variables esperan la carga manual del mes.
+        $globales = PreferenciasFacturacion::globales();
+        $cuotas = [];
+        foreach ($elegibles as $cuota) {
+            $modo = PreferenciasFacturacion::facturacionAutomatica($cuota, $cuota->servicio, $globales);
+            if ($modo['origen'] === PreferenciasFacturacion::ORIGEN_COMPONENTES) {
+                $resumen['esperan_carga']++;
+                continue;
+            }
+            if (!$modo['valor']) {
+                $resumen['en_manual']++;
+                continue;
+            }
+            $cuotas[] = $cuota;
+        }
 
         foreach ($cuotas as $cuota) {
             $resumen['cuotas_procesadas']++;
@@ -158,8 +178,23 @@ final class FacturacionAutomaticaService
             $vencimiento = date('Y-m-d', strtotime("{$hoy} + {$cliente->plazo_pago_default} days"));
         }
 
-        // Detalle: template con placeholders fijos resueltos
-        $detalle = $this->renderDetalle($servicio, $cuota);
+        // Desglose por componente (solo fijos: los servicios con variables no llegan acá)
+        $lineas = [];
+        $detalleComponentes = null;
+        $componentes = $servicio->componentes->where('activo', true);
+        if ($componentes->isNotEmpty()) {
+            $desglose = ComponentesFactura::construir(
+                $componentes,
+                $importeBase,
+                [],
+                ComponentesFactura::placeholders($servicio, $cuota),
+            );
+            $lineas = $desglose['lineas'];
+            $detalleComponentes = $desglose['detalle'];
+        }
+
+        // Detalle: renglones de los componentes si los definen; si no, el template del servicio
+        $detalle = $detalleComponentes ?? $this->renderDetalle($servicio, $cuota);
 
         $facturaData = [
             'numero_factura' => 'AUTO-' . $cuota->id,
@@ -199,8 +234,11 @@ final class FacturacionAutomaticaService
             'updated_by' => null,
         ];
 
-        return Capsule::connection()->transaction(function () use ($facturaData, $cuota) {
+        return Capsule::connection()->transaction(function () use ($facturaData, $cuota, $lineas) {
             $factura = FacturaVenta::create($facturaData);
+            foreach ($lineas as $linea) {
+                FacturaComponente::create(array_merge($linea, ['factura_id' => $factura->id]));
+            }
             $cuota->factura_id = $factura->id;
             $cuota->estado = ServicioCuota::ESTADO_FACTURADA;
             $cuota->save();
@@ -228,68 +266,8 @@ final class FacturacionAutomaticaService
             return $servicio->nombre . ' — ' . $etiqueta;
         }
 
-        $fecha = $cuota->fecha_prevista ?? new \DateTimeImmutable();
-        $mes = (int) $fecha->format('n');
-        $anio = (int) $fecha->format('Y');
-        $mesNombre = self::MESES_ES[$mes] ?? '';
-        $fechaAnterior = $fecha->modify('first day of this month')->modify('-1 month');
-        $mesAnteriorNombre = self::MESES_ES[(int) $fechaAnterior->format('n')] ?? '';
-        $anioMesAnterior = (int) $fechaAnterior->format('Y');
-
-        $posEnCiclo = $this->cuotasDesdeUltimaTarifa($servicio, $cuota);
-        $totalCiclo = $servicio->frecuencia_ajuste_meses !== null
-            ? (int) $servicio->frecuencia_ajuste_meses
-            : null;
-
-        // Placeholders fijos
-        $rendered = strtr($template, [
-            '{MES_NOMBRE}' => $mesNombre,
-            '{ANIO}' => (string) $anio,
-            '{NUMERO_MES}' => (string) $mes,
-            '{NUMERO_MES_DESDE_TARIFA}' => (string) $posEnCiclo,
-            '{POS_EN_CICLO}' => (string) $posEnCiclo,
-            '{TOTAL_CICLO}' => $totalCiclo !== null ? (string) $totalCiclo : '',
-            '{MES_ANTERIOR}' => $mesAnteriorNombre,
-            '{ANIO_MES_ANTERIOR}' => (string) $anioMesAnterior,
-            '{NUMERO_CUOTA}' => (string) $cuota->numero_cuota,
-            '{TOTAL_CUOTAS}' => $cuota->total_cuotas !== null ? (string) $cuota->total_cuotas : '',
-        ]);
-
-        // {INPUT:nombre:default} → reemplazamos con su default. El admin
-        // puede editar el detalle al marcar como enviada si necesita
-        // un valor distinto (ej: horas extra reales del mes).
-        $rendered = preg_replace_callback(
-            '/\{INPUT:([a-zA-Z0-9_]+)(?::([^}]*))?\}/',
-            fn (array $m): string => $m[2] ?? '',
-            $rendered,
-        ) ?? $rendered;
-
-        return $rendered;
-    }
-
-    private function cuotasDesdeUltimaTarifa(Servicio $servicio, ServicioCuota $cuota): int
-    {
-        // Última cuota del servicio cuya fecha de aplicación de tarifa <= fecha_prevista de esta cuota.
-        // Si no hay ajustes aplicados, se cuenta desde la primera cuota del servicio.
-        $fechaRef = $cuota->fecha_prevista?->format('Y-m-d') ?? date('Y-m-d');
-
-        $ultimoAjuste = \ITHub\Api\Models\ServicioAjuste::where('servicio_id', $servicio->id)
-            ->where('aplicado', true)
-            ->where('fecha_aplicacion', '<=', $fechaRef)
-            ->orderByDesc('fecha_aplicacion')
-            ->first();
-
-        $desdeFecha = $ultimoAjuste?->fecha_aplicacion?->format('Y-m-d')
-            ?? $servicio->fecha_inicio?->format('Y-m-d');
-
-        if ($desdeFecha === null) return 1;
-
-        // Cuotas del servicio entre [desdeFecha, esta cuota inclusive] que estén pendientes o facturadas
-        $count = ServicioCuota::where('servicio_id', $servicio->id)
-            ->whereBetween('fecha_prevista', [$desdeFecha, $fechaRef])
-            ->whereIn('estado', [ServicioCuota::ESTADO_PENDIENTE, ServicioCuota::ESTADO_FACTURADA])
-            ->count();
-
-        return max(1, $count);
+        // Los {INPUT:nombre:default} se resuelven con su default: el admin puede
+        // editar el detalle al marcar la factura como enviada.
+        return ComponentesFactura::renderTemplate($template, ComponentesFactura::placeholders($servicio, $cuota));
     }
 }

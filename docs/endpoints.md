@@ -94,7 +94,15 @@ CRUD y acciones de estado.
 | PATCH | `…/cuotas/{cid}` | admin | Edita importe/fecha de una cuota pendiente |
 | PATCH | `…/cuotas/{cid}/omitir` | admin | Marca como `omitida` |
 | PATCH | `…/cuotas/{cid}/cancelar` | admin | Marca como `cancelada` |
-| POST | `…/cuotas/{cid}/facturar` | admin, ventas | Crea factura desde la cuota → `factura_id` y estado `facturada` |
+| POST | `…/cuotas/{cid}/facturar` | admin, ventas | Crea factura desde la cuota → `factura_id` y estado `facturada` · con componentes variables: `componentes: [{id, cantidad?, importe?, nota?}]` |
+| PATCH | `…/cuotas/{cid}/preferencias` | admin, ventas | Override de la cuota · body: `facturacion_automatica` y/o `recordatorios_clientes` (`true`, `false` o `null` = heredar) |
+
+### Próximas a facturar
+
+| Método | Path | Roles | Descripción |
+|---|---|---|---|
+| GET | `/cuotas-proximas` | todos | Cuotas pendientes de servicios activos hasta `dias` hacia adelante (default 45) · query: `dias`, `cliente_id` · cada una con `facturacion {automatica, origen}`, `recordatorios {activos, origen}` (`origen`: cuota / servicio / global / componentes), `lista_para_facturar` y `fecha_cumplida` |
+| GET | `/preferencias-facturacion` | todos | Valores generales de `facturacion_automatica` y `recordatorios_clientes` |
 
 ### Ajustes de tarifa (`/servicios/{id}/ajustes`)
 
@@ -135,6 +143,62 @@ CRUD y acciones de estado.
 - `ESTADOS_PARA_MRR` — qué estados suman al MRR (hoy: solo `activo`)
 - `DIAS_POR_MES_NORMALIZACION` — divisor para normalizar `intervalo_dias` a mensual (hoy: 30)
 - `VENTANA_AJUSTES_DIAS_DEFAULT` — ventana por defecto de ajustes próximos (hoy: 30)
+
+---
+
+## Cobranza (`/cobranza`)
+
+Roles: admin + cobranzas. Es la única vía por la que una propuesta se convierte en un cobro.
+
+| Método | Path | Descripción |
+|---|---|---|
+| GET | `/cobranza/pendientes` | Facturas sin cobrar (emitidas / vencidas) con sus propuestas pendientes y la última revisión · query: `cliente_id`, `search`, `con_propuesta`, `vencidas` |
+| GET | `/cobranza/facturas/{id}` | Detalle para el modo confirmación: saldo, contacto de cobranza e historial completo de propuestas |
+| GET | `/cobranza/movimientos` | Movimientos de los extractos cargados · query: `extracto_id`, `tipo` (`credito` default / `no_debito` / otro = todos), `texto`, `importe_min`, `importe_max`, `fecha_desde`, `fecha_hasta`, `sin_imputar`, `page`, `per_page` · cada uno con `imputado` y `disponible` |
+| POST | `/cobranza/propuestas` | Propuesta manual (`origen: manual`) · body: `factura_id`, `disposicion`, `criterio`, `extracto_linea_id` o `movimiento {fecha, importe, texto, banco}`, `importe_imputado`, `retenciones` |
+| POST | `/cobranza/propuestas/{id}/confirmar` | Confirma (o corrige y confirma) · body opcional: `disposicion`, `extracto_linea_id` / `movimiento`, `importe_imputado`, `retenciones`, `cierra`, `nota_revision` (obligatoria si cambia la disposición) → `{propuesta, factura}` |
+| POST | `/cobranza/propuestas/{id}/descartar` | Descarta sin tocar la factura · body: `nota_revision` |
+| GET | `/cobranza/extractos` | Extractos cargados, con cantidad de movimientos y créditos |
+| POST | `/cobranza/extractos` | Carga un extracto (multipart): `archivo` (PDF), `banco`, `cuenta`, `periodo_desde`, `periodo_hasta`, `paginas`, `lineas` (JSON con `pagina`, `texto`, `x0`, `y0`, `x1`, `y1` de cada renglón) · 409 `EXTRACTO_DUPLICADO` |
+| GET | `/cobranza/extractos/{id}` | Datos de un extracto |
+| GET | `/cobranza/extractos/{id}/lineas` | Renglones del extracto |
+| GET | `/cobranza/extractos/{id}/archivo` | El PDF (inline, sin caché) |
+| DELETE | `/cobranza/extractos/{id}` | **Solo admin.** Borra el extracto y su archivo · 409 `EXTRACTO_CON_PROPUESTAS` si tiene propuestas pendientes |
+
+---
+
+## Conector de Claude (MCP + OAuth)
+
+Dirección del conector: `<APP_URL>/api/v1/mcp`. Detalle de seguridad en `docs/seguridad.md` §21.
+
+### Servidor MCP
+
+| Método | Path | Auth | Descripción |
+|---|---|---|---|
+| POST | `/mcp` | token del conector (`Authorization: Bearer ithub_at_…`) | JSON-RPC (Streamable HTTP sin estado): `initialize`, `ping`, `tools/list`, `tools/call`. Sin token: 401 + `WWW-Authenticate` con `resource_metadata` |
+| GET / DELETE | `/mcp` | | 405 (no hay sesiones ni SSE) |
+
+Herramientas (todas de lectura salvo las dos últimas, que solo dejan o retiran propuestas): `resumen`, `estadisticas`, `buscar_clientes`, `ver_cliente`, `buscar_facturas`, `ver_factura`, `buscar_negocios`, `ver_negocio`, `proximas_a_facturar`, `cobranza_pendientes`, `listar_extractos`, `movimientos_extracto`, `renglones_extracto`, `proponer_cobranza`, `retirar_propuesta`.
+
+### OAuth 2.1 (público, sin sesión web)
+
+| Método | Path | Descripción |
+|---|---|---|
+| GET | `/.well-known/oauth-protected-resource[/api/v1/mcp]` | Metadata del recurso (RFC 9728). También bajo `/api/v1/.well-known/…` |
+| GET | `/.well-known/oauth-authorization-server[/api/v1]` | Metadata del servidor de autorización (RFC 8414). También bajo `/api/v1/.well-known/…` |
+| POST | `/oauth/register` | Registro dinámico. Solo acepta las redirect URIs de Claude |
+| GET | `/oauth/authorize` | Valida la solicitud (PKCE S256 obligatorio) y redirige a `<FRONTEND_URL>/conectar/` |
+| POST | `/oauth/token` | `authorization_code` y `refresh_token` (form-urlencoded). Refresh rotativo |
+| POST | `/oauth/revoke` | Revoca la conexión del token dado |
+
+### OAuth (con sesión web)
+
+| Método | Path | Roles | Descripción |
+|---|---|---|---|
+| GET | `/oauth/solicitud` | todos | Datos de la solicitud para la pantalla de autorización (`puede_conectar` según `MCP_ROLES`) |
+| POST | `/oauth/consentir` | todos (permitir: solo `MCP_ROLES`) | body: `solicitud {…}`, `decision` (`permitir` / `cancelar`) → `{redirect_to}` |
+| GET | `/oauth/conexiones` | todos | Conexiones activas (admin ve todas, el resto las propias) + `url_conector` |
+| DELETE | `/oauth/conexiones/{id}` | todos | Corta una conexión (admin cualquiera, el resto las propias) |
 
 ---
 

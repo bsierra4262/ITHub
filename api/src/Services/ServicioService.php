@@ -10,6 +10,7 @@ use ITHub\Api\Exceptions\ValidationException;
 use ITHub\Api\Models\Auditoria;
 use ITHub\Api\Models\Cliente;
 use ITHub\Api\Models\Servicio;
+use ITHub\Api\Models\ServicioComponente;
 use ITHub\Api\Models\ServicioCuota;
 use ITHub\Api\Models\User;
 use ITHub\Api\Repositories\ServicioRepository;
@@ -51,6 +52,7 @@ final class ServicioService
         $payload = ServicioValidator::validateCreate($data);
         $servicioData = $payload['servicio'];
         $proyectoCuotas = $payload['cuotas']; // empty para mantenimiento
+        $componentes = $payload['componentes'] ?? []; // desglose opcional (importe_base = suma de fijos)
 
         // Cliente debe existir y estar activo
         $cliente = Cliente::find($servicioData['cliente_id']);
@@ -65,8 +67,13 @@ final class ServicioService
         $servicioData['updated_by'] = $user->id;
         $servicioData['estado'] = Servicio::ESTADO_ACTIVO;
 
-        return Capsule::connection()->transaction(function () use ($servicioData, $proyectoCuotas, $user, $request) {
+        return Capsule::connection()->transaction(function () use ($servicioData, $proyectoCuotas, $componentes, $user, $request) {
             $servicio = Servicio::create($servicioData);
+
+            foreach ($componentes as $c) {
+                unset($c['id']);
+                ServicioComponente::create(array_merge($c, ['servicio_id' => $servicio->id, 'activo' => true]));
+            }
 
             // Generar cronograma usando el helper puro
             $cuotas = CronogramaGenerator::generar($servicio, $proyectoCuotas);
@@ -92,11 +99,12 @@ final class ServicioService
                     'nombre' => $servicio->nombre,
                     'cliente_id' => $servicio->cliente_id,
                     'cuotas_generadas' => count($cuotas),
+                    'componentes' => count($componentes),
                 ],
                 $request
             );
 
-            return $servicio->fresh(['cliente', 'cuotas']);
+            return $servicio->fresh(['cliente', 'cuotas', 'componentes']);
         });
     }
 
@@ -114,6 +122,24 @@ final class ServicioService
 
         $clean = ServicioValidator::validateUpdate($data);
         $this->validarFechasContraPersistido($servicio, $clean);
+
+        // Componentes: la suma de los fijos ES el importe_base. Si cambia, cae en
+        // la misma regla que cualquier cambio de importe (regenera el cronograma
+        // pendiente, y se rechaza si ya hay cuotas facturadas: para eso están los ajustes).
+        $componentes = null;
+        if (array_key_exists('componentes', $clean)) {
+            $componentes = $clean['componentes'];
+            unset($clean['componentes']);
+            if ($componentes !== []) {
+                if (!$servicio->esMantenimiento()) {
+                    throw new ValidationException(
+                        'Solo los servicios de mantenimiento admiten componentes',
+                        ['componentes' => 'solo mantenimiento']
+                    );
+                }
+                $clean['importe_base'] = ServicioValidator::sumaFijos($componentes);
+            }
+        }
 
         // ¿Algún campo afecta el cronograma?
         $afectanCronograma = array_intersect_key($clean, array_flip(self::CAMPOS_QUE_AFECTAN_CRONOGRAMA));
@@ -133,12 +159,16 @@ final class ServicioService
             );
         }
 
-        return Capsule::connection()->transaction(function () use ($servicio, $clean, $user, $request, $regenerar) {
+        return Capsule::connection()->transaction(function () use ($servicio, $clean, $user, $request, $regenerar, $componentes) {
             $before = $servicio->only(array_keys($clean));
 
             $servicio->fill($clean);
             $servicio->updated_by = $user->id;
             $servicio->save();
+
+            if ($componentes !== null) {
+                $this->sincronizarComponentes($servicio, $componentes);
+            }
 
             if ($regenerar) {
                 // Borramos las cuotas PENDIENTES y regeneramos.
@@ -170,12 +200,52 @@ final class ServicioService
                     'before' => $before,
                     'after' => $servicio->only(array_keys($clean)),
                     'cronograma_regenerado' => $regenerar,
+                    'componentes' => $componentes,
                 ],
                 $request
             );
 
-            return $servicio->fresh(['cliente', 'cuotas']);
+            return $servicio->fresh(['cliente', 'cuotas', 'componentes']);
         });
+    }
+
+    /**
+     * Deja los componentes del servicio como indica la lista: actualiza los que
+     * traen id, crea los nuevos y desactiva los que no vienen (no se borran para
+     * conservar el vínculo con el desglose de facturas ya emitidas).
+     *
+     * @param array<int, array{id: ?int, orden: int, nombre: string, tipo: string, importe: float, unidad: ?string, detalle: ?string}> $componentes
+     */
+    private function sincronizarComponentes(Servicio $servicio, array $componentes): void
+    {
+        $existentes = ServicioComponente::where('servicio_id', $servicio->id)->get()->keyBy('id');
+        $vistos = [];
+
+        foreach ($componentes as $c) {
+            $id = $c['id'];
+            unset($c['id']);
+            if ($id !== null) {
+                $actual = $existentes->get($id);
+                if ($actual === null) {
+                    throw new ValidationException(
+                        'Un componente no pertenece a este servicio',
+                        ["componentes.{$id}" => 'no pertenece al servicio']
+                    );
+                }
+                $actual->fill(array_merge($c, ['activo' => true]));
+                $actual->save();
+                $vistos[] = $id;
+            } else {
+                ServicioComponente::create(array_merge($c, ['servicio_id' => $servicio->id, 'activo' => true]));
+            }
+        }
+
+        foreach ($existentes as $id => $actual) {
+            if ($actual->activo && !in_array($id, $vistos, true)) {
+                $actual->activo = false;
+                $actual->save();
+            }
+        }
     }
 
     /**
@@ -365,6 +435,13 @@ final class ServicioService
         }
 
         if (isset($data['nuevo_importe_base']) && is_numeric($data['nuevo_importe_base'])) {
+            if (abs((float) $data['nuevo_importe_base'] - (float) $servicio->importe_base) > 0.005
+                && $servicio->componentesActivos()->exists()) {
+                throw new ValidationException(
+                    'El servicio tiene componentes: para cambiar el importe cargá un ajuste de precio',
+                    ['nuevo_importe_base' => 'usar ajuste de precio']
+                );
+            }
             $servicio->importe_base = (float) $data['nuevo_importe_base'];
         }
 

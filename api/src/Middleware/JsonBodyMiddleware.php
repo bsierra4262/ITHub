@@ -29,7 +29,12 @@ final class JsonBodyMiddleware implements MiddlewareInterface
             $isMultipart = str_starts_with($contentType, 'multipart/form-data');
             $isJson = str_starts_with($contentType, 'application/json');
 
-            if (!$isJson && !$isMultipart) {
+            // El token endpoint de OAuth recibe un formulario (RFC 6749 §4.1.3)
+            $path = $request->getUri()->getPath();
+            $isOAuthForm = str_starts_with($contentType, 'application/x-www-form-urlencoded')
+                && (str_ends_with($path, '/oauth/token') || str_ends_with($path, '/oauth/revoke'));
+
+            if (!$isJson && !$isMultipart && !$isOAuthForm) {
                 // Tolerancia: si el body está vacío y no hay content-type, lo dejamos pasar
                 $body = (string) $request->getBody();
                 $request->getBody()->rewind();
