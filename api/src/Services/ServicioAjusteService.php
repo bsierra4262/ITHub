@@ -10,6 +10,7 @@ use ITHub\Api\Exceptions\ValidationException;
 use ITHub\Api\Models\Auditoria;
 use ITHub\Api\Models\Servicio;
 use ITHub\Api\Models\ServicioAjuste;
+use ITHub\Api\Models\ServicioComponente;
 use ITHub\Api\Models\ServicioCuota;
 use ITHub\Api\Models\User;
 use ITHub\Api\Validators\ServicioAjusteValidator;
@@ -67,8 +68,24 @@ final class ServicioAjusteService
 
         $importeAnterior = (float) $servicio->importe_base;
 
+        // Servicios con componentes: el ajuste se resuelve componente por componente
+        // (un % general que se puede corregir a mano) y el total es la suma de los fijos.
+        $componentesServicio = $servicio->componentesActivos()->get();
+        $snapshot = null;
+        if ($componentesServicio->isEmpty() && !empty($clean['componentes'])) {
+            throw new ValidationException(
+                'El servicio no tiene componentes: cargá el ajuste por monto o por porcentaje',
+                ['componentes' => 'no aplica']
+            );
+        }
+
         // Calcular importe_nuevo y porcentaje_variacion
-        if ($clean['modo'] === 'monto') {
+        if ($componentesServicio->isNotEmpty()) {
+            [$snapshot, $importeNuevo] = $this->resolverComponentes($componentesServicio->all(), $clean, $importeAnterior);
+            $porcVar = $importeAnterior > 0
+                ? round(($importeNuevo - $importeAnterior) / $importeAnterior * 100, 4)
+                : 0.0;
+        } elseif ($clean['modo'] === 'monto') {
             $importeNuevo = $clean['valor'];
             $porcVar = $importeAnterior > 0
                 ? round(($importeNuevo - $importeAnterior) / $importeAnterior * 100, 4)
@@ -124,6 +141,7 @@ final class ServicioAjusteService
             'importe_anterior' => $importeAnterior,
             'importe_nuevo' => $importeNuevo,
             'porcentaje_variacion' => $porcVar,
+            'componentes' => $snapshot,
             'aplicado' => false,
             'observaciones' => $clean['observaciones'],
             'created_by' => $user->id,
@@ -175,8 +193,11 @@ final class ServicioAjusteService
         }
 
         Capsule::connection()->transaction(function () use ($ajuste, $servicio, $user, $request) {
+            // Componentes primero: el importe_base del servicio es la suma de los fijos.
+            $importeNuevo = $this->aplicarAComponentes($servicio, $ajuste);
+
             // Actualizar importe_base del servicio
-            $servicio->importe_base = (float) $ajuste->importe_nuevo;
+            $servicio->importe_base = $importeNuevo;
             $servicio->updated_by = $user->id;
             $servicio->save();
 
@@ -199,9 +220,9 @@ final class ServicioAjusteService
                     $intervaloRef = $servicio->modo_facturacion === Servicio::MODO_INTERVALO_DIAS
                         ? (int) $servicio->intervalo_dias
                         : 30;
-                    $c->importe = round((float) $ajuste->importe_nuevo * $c->dias_cubiertos / max(1, $intervaloRef), 2);
+                    $c->importe = round($importeNuevo * $c->dias_cubiertos / max(1, $intervaloRef), 2);
                 } else {
-                    $c->importe = (float) $ajuste->importe_nuevo;
+                    $c->importe = $importeNuevo;
                 }
                 $c->save();
             }
@@ -219,13 +240,200 @@ final class ServicioAjusteService
                 [
                     'accion' => 'aplicado',
                     'cuotas_afectadas' => count($cuotasAfectadas),
-                    'importe_nuevo' => (float) $ajuste->importe_nuevo,
+                    'importe_nuevo' => $importeNuevo,
+                    'componentes' => $ajuste->componentes,
                 ],
                 $request
             );
         });
 
         return $ajuste->fresh();
+    }
+
+    /**
+     * Resuelve el importe nuevo de cada componente del servicio.
+     *
+     * Por defecto todo componente con precio (fijos y tarifas de variable_cantidad)
+     * se mueve por el mismo factor general; el payload puede corregir cualquiera,
+     * marcarlo para eliminar o agregar componentes nuevos.
+     *
+     * @param ServicioComponente[] $actuales componentes activos del servicio
+     * @param array<string,mixed> $clean payload validado del ajuste
+     * @return array{0: array<int, array<string,mixed>>, 1: float} [snapshot por componente, suma de fijos nuevos]
+     */
+    private function resolverComponentes(array $actuales, array $clean, float $importeAnterior): array
+    {
+        $valor = (float) ($clean['valor'] ?? 0);
+        $factor = $clean['modo'] === 'monto'
+            ? ($importeAnterior > 0 && $valor > 0 ? $valor / $importeAnterior : 1.0)
+            : 1 + $valor / 100;
+
+        $porId = [];
+        $nuevos = [];
+        foreach ($clean['componentes'] ?? [] as $e) {
+            if ($e['id'] !== null) {
+                $porId[$e['id']] = $e;
+            } else {
+                $nuevos[] = $e;
+            }
+        }
+        $idsActuales = array_map(static fn (ServicioComponente $c): int => (int) $c->id, $actuales);
+        foreach (array_keys($porId) as $id) {
+            if (!in_array($id, $idsActuales, true)) {
+                throw new ValidationException(
+                    'Un componente del ajuste no pertenece al servicio',
+                    ["componentes.{$id}" => 'no pertenece al servicio o está inactivo']
+                );
+            }
+        }
+
+        $snapshot = [];
+        foreach ($actuales as $c) {
+            $e = $porId[(int) $c->id] ?? null;
+            $anterior = (float) $c->importe;
+            $eliminar = (bool) ($e['eliminar'] ?? false);
+            if ($eliminar || $c->tipo === ServicioComponente::TIPO_VARIABLE_IMPORTE) {
+                $nuevo = 0.0;
+            } elseif ($e !== null && $e['importe_nuevo'] !== null) {
+                $nuevo = (float) $e['importe_nuevo'];
+            } else {
+                $nuevo = round($anterior * $factor, 2);
+            }
+            $snapshot[] = [
+                'componente_id' => (int) $c->id,
+                'nombre' => (string) $c->nombre,
+                'tipo' => (string) $c->tipo,
+                'unidad' => $c->unidad,
+                'detalle' => null,
+                'importe_anterior' => $anterior,
+                'importe_nuevo' => $nuevo,
+                'eliminar' => $eliminar,
+            ];
+        }
+        foreach ($nuevos as $e) {
+            if ($e['eliminar']) {
+                continue;
+            }
+            $snapshot[] = [
+                'componente_id' => null,
+                'nombre' => $e['nombre'],
+                'tipo' => $e['tipo'],
+                'unidad' => $e['unidad'] ?? null,
+                'detalle' => $e['detalle'] ?? null,
+                'importe_anterior' => 0.0,
+                'importe_nuevo' => $e['tipo'] === ServicioComponente::TIPO_VARIABLE_IMPORTE ? 0.0 : (float) $e['importe_nuevo'],
+                'eliminar' => false,
+            ];
+        }
+
+        // Ajuste por monto sin detalle por componente: el último fijo absorbe el
+        // redondeo para que la suma dé exactamente el monto pedido.
+        $indicesFijos = [];
+        foreach ($snapshot as $i => $s) {
+            if ($s['tipo'] === ServicioComponente::TIPO_FIJO && !$s['eliminar']) {
+                $indicesFijos[] = $i;
+            }
+        }
+        $total = 0.0;
+        foreach ($indicesFijos as $i) {
+            $total += $snapshot[$i]['importe_nuevo'];
+        }
+        if ($clean['modo'] === 'monto' && empty($clean['componentes']) && $valor > 0 && $indicesFijos !== []) {
+            $ultimo = $indicesFijos[array_key_last($indicesFijos)];
+            $snapshot[$ultimo]['importe_nuevo'] = round($snapshot[$ultimo]['importe_nuevo'] + ($valor - $total), 2);
+            $total = $valor;
+        }
+        $total = round($total, 2);
+
+        $errores = [];
+        foreach ($snapshot as $s) {
+            if ($s['eliminar'] || $s['tipo'] === ServicioComponente::TIPO_VARIABLE_IMPORTE) {
+                continue;
+            }
+            if ($s['importe_nuevo'] <= 0) {
+                $errores['componentes.' . ($s['componente_id'] ?? $s['nombre'])] = 'El importe nuevo debe ser mayor a 0';
+            }
+        }
+        if ($indicesFijos === [] || $total <= 0) {
+            $errores['componentes'] = 'Tiene que quedar al menos un componente fijo con importe mayor a 0';
+        }
+        if ($errores !== []) {
+            throw new ValidationException('Datos inválidos en los componentes del ajuste', $errores);
+        }
+
+        return [$snapshot, $total];
+    }
+
+    /**
+     * Efectiviza el ajuste sobre los componentes del servicio y devuelve el
+     * importe base resultante (suma de fijos; o el importe del ajuste si el
+     * servicio no tiene componentes).
+     */
+    private function aplicarAComponentes(Servicio $servicio, ServicioAjuste $ajuste): float
+    {
+        $importeAjuste = (float) $ajuste->importe_nuevo;
+        $activos = ServicioComponente::where('servicio_id', $servicio->id)
+            ->where('activo', true)
+            ->orderBy('orden')->orderBy('id')
+            ->get();
+
+        $snapshot = $ajuste->componentes;
+        if (is_array($snapshot) && $snapshot !== []) {
+            $maxOrden = (int) (ServicioComponente::where('servicio_id', $servicio->id)->max('orden') ?? 0);
+            foreach ($snapshot as $e) {
+                if (!empty($e['componente_id'])) {
+                    $c = $activos->firstWhere('id', (int) $e['componente_id']);
+                    if ($c === null) {
+                        continue; // desactivado entre la carga y la aplicación del ajuste
+                    }
+                    if (!empty($e['eliminar'])) {
+                        $c->activo = false;
+                    } elseif ($c->tipo !== ServicioComponente::TIPO_VARIABLE_IMPORTE) {
+                        $c->importe = (float) $e['importe_nuevo'];
+                    }
+                    $c->save();
+                } elseif (empty($e['eliminar'])) {
+                    ServicioComponente::create([
+                        'servicio_id' => $servicio->id,
+                        'orden' => ++$maxOrden,
+                        'nombre' => (string) $e['nombre'],
+                        'tipo' => (string) $e['tipo'],
+                        'importe' => (float) $e['importe_nuevo'],
+                        'unidad' => $e['unidad'] ?? null,
+                        'detalle' => $e['detalle'] ?? null,
+                        'activo' => true,
+                    ]);
+                }
+            }
+        } elseif ($activos->isNotEmpty()) {
+            // Ajuste sin detalle por componente (cargado antes de desglosar el
+            // servicio o importado): se escala todo por el mismo factor.
+            $sumaAnterior = ComponentesFactura::sumaFijos($activos);
+            $factor = $sumaAnterior > 0 ? $importeAjuste / $sumaAnterior : 1.0;
+            $fijos = $activos->where('tipo', ServicioComponente::TIPO_FIJO)->values();
+            $acumulado = 0.0;
+            foreach ($activos as $c) {
+                if ($c->tipo === ServicioComponente::TIPO_VARIABLE_IMPORTE) {
+                    continue;
+                }
+                if ($c->tipo === ServicioComponente::TIPO_FIJO) {
+                    $esUltimo = $fijos->last()?->id === $c->id;
+                    $nuevo = $esUltimo ? round($importeAjuste - $acumulado, 2) : round((float) $c->importe * $factor, 2);
+                    $acumulado += $nuevo;
+                } else {
+                    $nuevo = round((float) $c->importe * $factor, 2);
+                }
+                $c->importe = $nuevo;
+                $c->save();
+            }
+        } else {
+            return $importeAjuste;
+        }
+
+        $suma = ComponentesFactura::sumaFijos(
+            ServicioComponente::where('servicio_id', $servicio->id)->where('activo', true)->get()
+        );
+        return $suma > 0 ? $suma : $importeAjuste;
     }
 
     /**

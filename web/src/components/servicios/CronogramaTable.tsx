@@ -3,6 +3,7 @@ import { ExternalLink } from 'lucide-react';
 import { CuotaEstadoBadge } from './CuotaEstadoBadge';
 import { CuotaActions } from './CuotaActions';
 import { money, date } from '@/lib/format';
+import { tieneVariables } from '@/lib/componentes';
 import type { Servicio, ServicioCuota } from '@/types/servicio';
 import type { Moneda } from '@/types/factura';
 
@@ -21,6 +22,18 @@ export function CronogramaTable({ cuotas, moneda, servicio, onChanged }: Cronogr
       </div>
     );
   }
+
+  // Servicios con componentes variables: el cron no factura solo, la cuota
+  // vencida queda esperando que alguien cargue los valores del mes.
+  const ahora = new Date();
+  const hoy = [
+    ahora.getFullYear(),
+    String(ahora.getMonth() + 1).padStart(2, '0'),
+    String(ahora.getDate()).padStart(2, '0'),
+  ].join('-'); // fecha local (toISOString daría la de UTC)
+  const esperaCarga = servicio?.estado === 'activo' && tieneVariables(servicio?.componentes);
+  const listaParaFacturar = (c: ServicioCuota): boolean =>
+    esperaCarga && c.estado === 'pendiente' && c.fecha_prevista.slice(0, 10) <= hoy;
 
   return (
     <div className="overflow-x-auto">
@@ -63,6 +76,14 @@ export function CronogramaTable({ cuotas, moneda, servicio, onChanged }: Cronogr
               </td>
               <td className="px-4 py-3">
                 <CuotaEstadoBadge estado={c.estado} />
+                {listaParaFacturar(c) && (
+                  <span
+                    className="ml-2 inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"
+                    title="Tiene componentes variables: cargá los valores del mes y facturala"
+                  >
+                    Lista para facturar
+                  </span>
+                )}
               </td>
               <td className="px-4 py-3">
                 {c.factura_id ? (

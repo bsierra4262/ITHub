@@ -6,6 +6,7 @@ namespace ITHub\Api\Validators;
 
 use ITHub\Api\Exceptions\ValidationException;
 use ITHub\Api\Helpers\CuitValidator;
+use ITHub\Api\Helpers\EmailList;
 use ITHub\Api\Models\FacturaVenta;
 
 /**
@@ -120,8 +121,10 @@ final class FacturaValidator
 
         // Emails
         foreach (['mail_envio_factura', 'mail_gestion_cobranza'] as $f) {
-            if (isset($data[$f]) && $data[$f] !== '' && !filter_var($data[$f], FILTER_VALIDATE_EMAIL)) {
-                $errors[$f] = 'Email inválido';
+            // Admite varios destinatarios separados por ; o ,
+            if (isset($data[$f]) && $data[$f] !== ''
+                && (!is_string($data[$f]) || !EmailList::isValid($data[$f]) || mb_strlen($data[$f]) > EmailList::MAX_LENGTH)) {
+                $errors[$f] = 'Email inválido (si son varios, separalos con ;)';
             }
         }
 

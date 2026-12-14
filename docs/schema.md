@@ -50,10 +50,10 @@ Operadores del sistema. Roles fijos: `admin`, `cobranzas`, `ventas`, `visualizad
 | `cbu` | `varchar(22)` | SÍ | |
 | `alias` | `varchar(30)` | SÍ | |
 | `plazo_pago_default` | `int` | SÍ | días |
-| `mail_envio_factura` | `varchar(150)` | SÍ | |
+| `mail_envio_factura` | `varchar(500)` | SÍ | lista de emails separados por `;` (mig. 20261211000002) |
 | `contacto_envio_factura` | `varchar(150)` | SÍ | |
 | `telefono_contacto_proveedores` | `varchar(50)` | SÍ | |
-| `mail_gestion_cobranza` | `varchar(150)` | SÍ | |
+| `mail_gestion_cobranza` | `varchar(500)` | SÍ | lista de emails separados por `;` |
 | `contacto_gestion_cobranza` | `varchar(150)` | SÍ | |
 | `telefono_contacto_cobranza` | `varchar(50)` | SÍ | |
 | `observaciones` | `longtext` | SÍ | |
@@ -61,8 +61,12 @@ Operadores del sistema. Roles fijos: `admin`, `cobranzas`, `ventas`, `visualizad
 | `created_at` / `updated_at` | `datetime` | NO | |
 | `deleted_at` | `datetime` | SÍ | idx (soft delete) |
 
+**Campos de mail (`mail_envio_factura`, `mail_gestion_cobranza`, acá y en `facturas_venta`):** aceptan varias
+direcciones separadas por `;` o `,` (se guardan normalizadas como `a@x.com; b@y.com`, hasta 500 caracteres).
+Validación y armado de destinatarios en `Helpers\EmailList`.
+
 **Tipos de factura (enum compartido con `facturas_venta.tipo`):**
-`A`, `B`, `E`, `CREDITO_MIPYME_A`, `CREDITO_MIPYME_B`, `NC_A`, `NC_B`, `NC_E`, `ND_A`, `ND_B`, `ND_E`.
+`A`, `B`, `E`, `CREDITO_MIPYME_A`, `CREDITO_MIPYME_B`, `NC_A`, `NC_B`, `NC_E`, `ND_A`, `ND_B`, `ND_E`, `NC_MIPYME_A`, `NC_MIPYME_B`, `ND_MIPYME_A`, `ND_MIPYME_B`.
 
 ---
 
@@ -96,7 +100,7 @@ Tabla central del sistema. Soporta facturas sueltas o vinculadas a una cuota de 
 | `alias` | `varchar(30)` | SÍ | | snapshot |
 | `plazo_pago` | `int` | SÍ | | |
 | `fecha_pago` | `date` | SÍ | | idx |
-| `direccion` / contactos | `varchar` | SÍ | | snapshot del cliente |
+| `direccion` / contactos | `varchar` | SÍ | | snapshot del cliente (los dos campos de mail son `varchar(500)`, lista separada por `;`) |
 | `observaciones` | `longtext` | SÍ | | |
 | `check_cobranza` | `boolean` | NO | `false` | idx — flag manual de cobranza |
 | `check_cobranza_user_id` | `bigint unsigned` | SÍ | | FK → `users.id` SET NULL |
@@ -164,7 +168,21 @@ Configuración runtime editable desde panel admin. PK string.
 | `updated_at` | `datetime` | NO | |
 
 **Claves precargadas (`ConfigAppSeeder`):**
-`drive_root_folder_id`, `smtp_host`, `smtp_port`, `smtp_user`, `smtp_pass`, `smtp_from`, `smtp_from_name`, `notif_dias_previos`, `notif_dias_vencida`, `notif_cc_emails`, `cron_hora_notif`.
+`drive_root_folder_id`, `smtp_host`, `smtp_port`, `smtp_user`, `smtp_pass`, `smtp_from`, `smtp_from_name`, `notif_dias_previos`, `notif_dias_vencida`, `notif_cc_emails`, `cron_hora_notif`, `facturacion_automatica`, `recordatorios_clientes`.
+
+### Preferencias de facturación y avisos (tres niveles)
+
+Dos preferencias booleanas se resuelven en cascada **cuota → servicio → configuración general**
+(`Services\PreferenciasFacturacion`). En `servicios` y `servicio_cuotas` la columna es nullable: `NULL` = hereda del nivel anterior.
+
+| Preferencia | Default general | Qué decide |
+|---|---|---|
+| `facturacion_automatica` | `1` (encendida) | si el cron genera sola la factura provisoria al llegar la fecha de la cuota, o la cuota queda "lista para facturar" a mano |
+| `recordatorios_clientes` | `0` (apagados) | si el cron manda al cliente los recordatorios de pago (vencimiento próximo / factura vencida) de las facturas de esa cuota |
+
+- Los servicios con componentes variables activos son **siempre manuales** (origen `componentes`), sin importar la preferencia.
+- Las facturas sueltas (sin cuota de servicio) usan directamente el valor general para los recordatorios.
+- El override por cuota se edita desde Facturas → Próximas a facturar (`PATCH /servicios/{id}/cuotas/{cid}/preferencias`, admin y ventas); el de servicio, en el alta/edición del servicio.
 
 ---
 
@@ -222,7 +240,9 @@ Acuerdo comercial con un cliente. Dos tipos: `proyecto` o `mantenimiento`.
 | `dia_facturacion` | `tinyint unsigned` | SÍ | | 1–31, modo `mes_calendario` |
 | `intervalo_dias` | `int` | SÍ | | modo `intervalo_dias` |
 | `frecuencia_ajuste_meses` | `int` | SÍ | | `NULL` = sin ajustes programados |
-| `aviso_dias_previos` | `int` | SÍ | | override del default global de avisos |
+| `aviso_dias_previos` | `int` | SÍ | | override del default global de avisos (se guarda, pero `NotificacionService` todavía usa solo `notif_dias_previos` global) |
+| `facturacion_automatica` | `boolean` | SÍ | `NULL` | `NULL` = hereda la configuración general (mig. 20261211000003) |
+| `recordatorios_clientes` | `boolean` | SÍ | `NULL` | `NULL` = hereda la configuración general |
 | `estado` | `enum(activo, pausado, completado, cancelado)` | NO `activo` | idx |
 | `pausado_at` | `datetime` | SÍ | | usado para correr cronograma al reanudar |
 | `observaciones` | `longtext` | SÍ | | |
@@ -250,6 +270,8 @@ Cronograma de facturación. Una cuota → una factura por defecto.
 | `etiqueta` | `varchar(100)` | SÍ | "Anticipo", "Hito 1", "Junio 2026" |
 | `es_proporcional` | `boolean` | NO `false` | última cuota corta |
 | `dias_cubiertos` | `int unsigned` | SÍ | para proporcionales en modo `intervalo_dias` |
+| `facturacion_automatica` | `boolean` | SÍ | override de la cuota; `NULL` = hereda del servicio / configuración general |
+| `recordatorios_clientes` | `boolean` | SÍ | override de la cuota; `NULL` = hereda del servicio / configuración general |
 | `observaciones` | `longtext` | SÍ | |
 | `created_at` / `updated_at` | `datetime` | NO | |
 
@@ -271,12 +293,172 @@ Historial de cambios de tarifa. Tipos: `programado` (por ciclo) o `espontaneo` (
 | `importe_anterior` | `decimal(15,2)` | NO | en moneda del servicio |
 | `importe_nuevo` | `decimal(15,2)` | NO | |
 | `porcentaje_variacion` | `decimal(8,4)` | SÍ | `(nuevo - anterior) / anterior * 100` |
+| `componentes` | `longtext` (JSON) | SÍ | Servicios con componentes: `[{componente_id, nombre, tipo, unidad, detalle, importe_anterior, importe_nuevo, eliminar}]` |
 | `aplicado` | `boolean` | NO `false` | idx |
 | `aplicado_at` | `datetime` | SÍ | |
 | `aplicado_por` | `bigint unsigned` | SÍ | FK → `users.id` SET NULL |
 | `observaciones` | `longtext` | SÍ | |
 | `created_by` | `bigint unsigned` | NO | FK → `users.id` RESTRICT |
 | `created_at` / `updated_at` | `datetime` | NO | |
+
+---
+
+## 11. `servicio_componentes`
+
+Desglose opcional de un servicio de mantenimiento. La suma de los componentes `fijo` activos es el `importe_base` del servicio (y el importe de cada cuota). Los importes se cambian con un ajuste de precio. Un servicio con componentes variables activos no se factura solo: la cuota espera la carga del mes.
+
+| Columna | Tipo | Null | Notas |
+|---|---|---|---|
+| `id` | `bigint unsigned` | NO | PK |
+| `servicio_id` | `bigint unsigned` | NO | FK → `servicios.id` CASCADE (idx con `orden`) |
+| `orden` | `int unsigned` | NO `1` | orden de los renglones |
+| `nombre` | `varchar(150)` | NO | |
+| `tipo` | `enum(fijo, variable_cantidad, variable_importe)` | NO `fijo` | |
+| `importe` | `decimal(15,2)` | NO `0` | fijo: importe mensual; variable_cantidad: precio unitario; variable_importe: sin uso |
+| `unidad` | `varchar(30)` | SÍ | solo variable_cantidad (hora, visita) |
+| `detalle` | `longtext` | SÍ | renglón del detalle de factura; admite los placeholders del template más `{CANTIDAD}`, `{UNIDAD}`, `{TARIFA}`, `{IMPORTE}`, `{NOTA}` |
+| `activo` | `boolean` | NO `true` | los quitados quedan inactivos (no se borran) |
+| `created_at` / `updated_at` | `datetime` | NO | |
+
+---
+
+## 12. `factura_componentes`
+
+Desglose de una factura generada desde un servicio con componentes. Es un snapshot de lo facturado.
+
+| Columna | Tipo | Null | Notas |
+|---|---|---|---|
+| `id` | `bigint unsigned` | NO | PK |
+| `factura_id` | `bigint unsigned` | NO | FK → `facturas_venta.id` CASCADE (idx con `orden`) |
+| `servicio_componente_id` | `bigint unsigned` | SÍ | FK → `servicio_componentes.id` SET NULL (idx) |
+| `orden` | `int unsigned` | NO `1` | |
+| `nombre` | `varchar(150)` | NO | snapshot |
+| `tipo` | `enum(fijo, variable_cantidad, variable_importe)` | NO `fijo` | snapshot |
+| `cantidad` | `decimal(12,2)` | SÍ | solo variable_cantidad |
+| `precio_unitario` | `decimal(15,2)` | SÍ | solo variable_cantidad |
+| `importe` | `decimal(15,2)` | NO | sin IVA, en la moneda de la factura |
+| `detalle` | `longtext` | SÍ | renglón ya resuelto |
+| `created_at` / `updated_at` | `datetime` | NO | |
+
+---
+
+## 13. `extractos`
+
+Extractos bancarios en PDF cargados desde la solapa Cobranza. El archivo vive en Google Drive (carpeta `Extractos/<banco>/<año>/`); en desarrollo, si Drive no está configurado, en `storage/extractos/`.
+
+| Columna | Tipo | Null | Notas |
+|---|---|---|---|
+| `id` | `bigint unsigned` | NO | PK |
+| `banco` | `varchar(80)` | NO | |
+| `cuenta` | `varchar(80)` | SÍ | |
+| `periodo_desde` / `periodo_hasta` | `date` | SÍ | `periodo_hasta` se usa para inferir el año cuando el extracto trae fechas `dd/mm` |
+| `nombre_archivo` | `varchar(255)` | NO | |
+| `mime_type` | `varchar(100)` | NO | siempre `application/pdf` |
+| `tamanio_bytes` | `bigint unsigned` | NO | |
+| `sha256` | `char(64)` | NO | idx; impide cargar dos veces el mismo archivo |
+| `paginas` | `int unsigned` | NO | |
+| `almacen` | `enum(drive, local)` | NO | `local` solo fuera de producción |
+| `drive_file_id` | `varchar(100)` | SÍ | oculto en las respuestas |
+| `ruta_local` | `varchar(255)` | SÍ | oculto en las respuestas |
+| `observaciones` | `longtext` | SÍ | |
+| `uploaded_by` | `bigint unsigned` | NO | FK → `users.id` RESTRICT |
+| `created_at` / `updated_at` / `deleted_at` | `datetime` | | soft delete |
+
+---
+
+## 14. `extracto_lineas`
+
+Renglones de texto de cada extracto, leídos en el navegador con pdf.js, con su posición en la página. `ExtractoParser` marca cuáles son movimientos.
+
+| Columna | Tipo | Null | Notas |
+|---|---|---|---|
+| `id` | `bigint unsigned` | NO | PK |
+| `extracto_id` | `bigint unsigned` | NO | FK → `extractos.id` CASCADE |
+| `pagina` / `orden` | `int unsigned` | NO | |
+| `texto` | `varchar(600)` | NO | |
+| `x0` / `y0` / `x1` / `y1` | `decimal(7,5)` | NO | fracción 0..1 del ancho / alto de la página, origen arriba a la izquierda |
+| `es_movimiento` | `tinyint(1)` | NO `0` | renglón con fecha y al menos un importe |
+| `fecha` | `date` | SÍ | |
+| `importe` | `decimal(15,2)` | SÍ | valor absoluto |
+| `tipo` | `enum(credito, debito, desconocido)` | SÍ | |
+| `saldo` | `decimal(15,2)` | SÍ | cuando el renglón trae saldo |
+
+---
+
+## 15. `cobranza_propuestas`
+
+Propuestas de cobranza: lo que Claude (por el conector) o una persona dicen de una factura. No tocan la factura: recién al confirmarla una persona (admin o cobranzas) se imputa el pago.
+
+| Columna | Tipo | Null | Notas |
+|---|---|---|---|
+| `id` | `bigint unsigned` | NO | PK |
+| `factura_id` | `bigint unsigned` | NO | FK → `facturas_venta.id` CASCADE |
+| `disposicion` | `enum(pago_verificado, sigue_impago, con_error)` | NO | |
+| `estado` | `enum(pendiente, confirmada, descartada, reemplazada)` | NO `pendiente` | |
+| `origen` | `enum(claude, manual)` | NO | |
+| `extracto_linea_id` | `bigint unsigned` | SÍ | FK → `extracto_lineas.id` SET NULL. NULL = movimiento transcripto desde el chat |
+| `mov_fecha` / `mov_importe` / `mov_texto` / `mov_banco` | | SÍ | copia del movimiento (sobrevive al borrado del extracto) |
+| `importe_imputado` | `decimal(15,2)` | SÍ | parte del movimiento que paga esta factura |
+| `retenciones` | `decimal(15,2)` | SÍ | lo retenido por el cliente (no entró al banco) |
+| `criterio` | `text` | SÍ | explicación de la propuesta (obligatoria para Claude) |
+| `nota_revision` | `text` | SÍ | criterio de quien revisó (obligatorio si cambió la disposición) |
+| `aplicado` | `text` (JSON) | SÍ | antes / después de la factura y qué se corrigió al confirmar |
+| `created_by` | `bigint unsigned` | NO | FK → `users.id` RESTRICT (para Claude: el usuario que autorizó el conector) |
+| `revisado_por` / `revisado_at` | | SÍ | FK → `users.id` SET NULL |
+| `created_at` / `updated_at` | `datetime` | NO | |
+
+Al confirmar un pago: `total_cobrado += importe_imputado`, `retenciones += retenciones`, `fecha_pago` = la más reciente, `banco` = el del movimiento. Saldo = `importe_total_pesos − total_cobrado − retenciones`. La factura pasa a cobrada si quien revisa lo indica (por defecto, cuando el saldo queda en cero).
+
+---
+
+## 16. `oauth_clientes`
+
+Aplicaciones registradas para el conector MCP (registro dinámico; hoy solo Claude). Son clientes públicos: sin secreto.
+
+| Columna | Tipo | Null | Notas |
+|---|---|---|---|
+| `id` | `bigint unsigned` | NO | PK |
+| `client_id` | `varchar(64)` | NO | unique |
+| `nombre` | `varchar(120)` | NO | |
+| `redirect_uris` | `text` (JSON) | NO | solo las de la lista cerrada de `settings.mcp.redirect_uris` |
+| `created_ip` | `varchar(45)` | SÍ | |
+| `created_at` / `updated_at` | `datetime` | NO | |
+
+---
+
+## 17. `oauth_conexiones`
+
+Una fila por conexión autorizada (usuario + aplicación). Guarda solo hashes SHA-256 de los tokens.
+
+| Columna | Tipo | Null | Notas |
+|---|---|---|---|
+| `id` | `bigint unsigned` | NO | PK |
+| `oauth_cliente_id` | `bigint unsigned` | NO | FK → `oauth_clientes.id` CASCADE |
+| `user_id` | `bigint unsigned` | NO | FK → `users.id` CASCADE |
+| `access_hash` / `access_expires_at` | `char(64)` / `datetime` | NO | unique; vence a la hora |
+| `refresh_hash` / `refresh_expires_at` | `char(64)` / `datetime` | NO | unique; 30 días sin uso |
+| `refresh_anterior_hash` | `char(64)` | SÍ | para detectar reuso del refresh ya rotado |
+| `revocada_at` / `motivo_revocacion` | | SÍ | `revocada_desde_web`, `revocada_por_cliente`, `reuso_refresh`, `codigo_reusado`, `usuario_sin_permiso`, `cambio_password` |
+| `ultimo_uso_at` / `ultimo_uso_ip` | | SÍ | |
+| `created_at` / `updated_at` | `datetime` | NO | |
+
+---
+
+## 18. `oauth_codigos`
+
+Códigos de autorización de un solo uso (120 segundos), guardados como hash.
+
+| Columna | Tipo | Null | Notas |
+|---|---|---|---|
+| `id` | `bigint unsigned` | NO | PK |
+| `codigo_hash` | `char(64)` | NO | unique |
+| `oauth_cliente_id` / `user_id` | `bigint unsigned` | NO | FK CASCADE |
+| `redirect_uri` | `varchar(500)` | NO | |
+| `code_challenge` | `varchar(128)` | NO | PKCE S256 |
+| `expires_at` | `datetime` | NO | |
+| `usado_at` | `datetime` | SÍ | |
+| `oauth_conexion_id` | `bigint unsigned` | SÍ | FK SET NULL; si el código se reusa, se revoca esa conexión |
+| `created_at` | `datetime` | NO | |
 
 ---
 
@@ -290,18 +472,30 @@ users ─┬─< facturas_venta.created_by / updated_by / check_cobranza_user_id
        ├─< auditoria.user_id
        ├─< config_app.updated_by
        ├─< refresh_tokens.user_id
-       └─< ithub_sesiones.user_id
+       ├─< ithub_sesiones.user_id
+       ├─< extractos.uploaded_by
+       ├─< cobranza_propuestas.created_by / revisado_por
+       └─< oauth_conexiones.user_id / oauth_codigos.user_id
 
 clientes ──< facturas_venta.cliente_id
          └──< servicios.cliente_id
 
 servicios ──< servicio_cuotas.servicio_id
-          └──< servicio_ajustes.servicio_id
+          ├──< servicio_ajustes.servicio_id
+          └──< servicio_componentes.servicio_id
+
+servicio_componentes ──< factura_componentes.servicio_componente_id
 
 servicio_cuotas ──< facturas_venta.servicio_cuota_id   (1-1 lógico)
                 └──< servicio_ajustes.cuota_desde_id
 
 facturas_venta ──< factura_archivos.factura_id
+               ├──< factura_componentes.factura_id
+               └──< cobranza_propuestas.factura_id
+
+extractos ──< extracto_lineas.extracto_id ──< cobranza_propuestas.extracto_linea_id
+
+oauth_clientes ──< oauth_conexiones.oauth_cliente_id ──< oauth_codigos.oauth_conexion_id
 ```
 
 ---

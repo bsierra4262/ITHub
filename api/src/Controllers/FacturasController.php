@@ -11,7 +11,9 @@ use ITHub\Api\Models\Servicio;
 use ITHub\Api\Models\ServicioCuota;
 use ITHub\Api\Models\User;
 use ITHub\Api\Repositories\FacturaRepository;
+use ITHub\Api\Services\CuotasProximas;
 use ITHub\Api\Services\FacturaService;
+use ITHub\Api\Services\PreferenciasFacturacion;
 use ITHub\Api\Support\ResponseFactory;
 use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -51,6 +53,8 @@ final class FacturasController
         if ($factura === null) {
             throw new NotFoundException('Factura no encontrada');
         }
+        // Desglose por componente (vacío si la factura no salió de un servicio con componentes)
+        $factura->load('componentes');
         return ResponseFactory::json($response, $factura);
     }
 
@@ -128,7 +132,7 @@ final class FacturasController
             : null;
 
         $q = ServicioCuota::query()
-            ->with(['servicio:id,nombre,cliente_id,tipo,moneda,iva_porcentaje,template_factura', 'servicio.cliente:id,razon_social,cuit'])
+            ->with(['servicio:id,nombre,cliente_id,tipo,moneda,iva_porcentaje,template_factura', 'servicio.cliente:id,razon_social,cuit', 'servicio.componentes'])
             ->where('estado', ServicioCuota::ESTADO_PENDIENTE)
             ->whereHas('servicio', function ($s) use ($clienteId): void {
                 $s->where('estado', Servicio::ESTADO_ACTIVO)
@@ -142,5 +146,34 @@ final class FacturasController
             ->get();
 
         return ResponseFactory::json($response, $q);
+    }
+
+    /**
+     * Próximas a facturar: cuotas pendientes de servicios activos cuya fecha
+     * prevista ya llegó o cae dentro de los próximos `dias` (default 45, máx 365).
+     * Cada cuota trae su modo de facturación y sus avisos efectivos, con el
+     * nivel del que salen (cuota / servicio / global / componentes).
+     */
+    public function cuotasProximas(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
+    {
+        $params = $request->getQueryParams();
+        $dias = isset($params['dias']) && is_numeric($params['dias']) ? max(0, min(365, (int) $params['dias'])) : 45;
+        $clienteId = isset($params['cliente_id']) && $params['cliente_id'] !== '' ? (int) $params['cliente_id'] : null;
+        $r = CuotasProximas::listar($dias, $clienteId);
+        $items = $r['items'];
+        $hasta = $r['hasta'];
+        $globales = $r['globales'];
+
+        return ResponseFactory::json($response, $items, 200, [
+            'dias' => $dias,
+            'hasta' => $hasta,
+            'globales' => $globales,
+        ]);
+    }
+
+    /** Preferencias globales de facturación y avisos (para mostrar qué hereda cada servicio). */
+    public function preferenciasFacturacion(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
+    {
+        return ResponseFactory::json($response, PreferenciasFacturacion::globales());
     }
 }

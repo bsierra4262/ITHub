@@ -235,7 +235,7 @@ final class ClienteValidatorTest extends TestCase
     #[DataProvider('camposEmail')]
     public function testEmailInvalidoEsRechazado(string $campo): void
     {
-        self::assertSame('Email inválido', self::detalles([$campo => 'sin-arroba.com'] + self::BASE)[$campo]);
+        self::assertSame('Email inválido (si son varios, separalos con ;)', self::detalles([$campo => 'sin-arroba.com'] + self::BASE)[$campo]);
         self::assertArrayHasKey($campo, self::detalles([$campo => 'a@b'] + self::BASE));
     }
 

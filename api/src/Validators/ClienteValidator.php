@@ -8,6 +8,7 @@ use ITHub\Api\Exceptions\ValidationException;
 use ITHub\Api\Helpers\CuitValidator;
 use ITHub\Api\Models\FacturaVenta;
 use Respect\Validation\Exceptions\NestedValidationException;
+use ITHub\Api\Helpers\EmailList;
 use Respect\Validation\Validator as v;
 
 /**
@@ -65,8 +66,9 @@ final class ClienteValidator
         // Emails
         foreach (['mail_envio_factura', 'mail_gestion_cobranza'] as $field) {
             if (isset($data[$field]) && $data[$field] !== null && $data[$field] !== '') {
-                if (!filter_var($data[$field], FILTER_VALIDATE_EMAIL)) {
-                    $errors[$field] = 'Email inválido';
+                // Admite varios destinatarios separados por ; o ,
+                if (!is_string($data[$field]) || !EmailList::isValid($data[$field])) {
+                    $errors[$field] = 'Email inválido (si son varios, separalos con ;)';
                 }
             }
         }
@@ -77,10 +79,10 @@ final class ClienteValidator
             'direccion' => 255,
             'banco' => 100,
             'alias' => 30,
-            'mail_envio_factura' => 150,
+            'mail_envio_factura' => EmailList::MAX_LENGTH,
             'contacto_envio_factura' => 150,
             'telefono_contacto_proveedores' => 50,
-            'mail_gestion_cobranza' => 150,
+            'mail_gestion_cobranza' => EmailList::MAX_LENGTH,
             'contacto_gestion_cobranza' => 150,
             'telefono_contacto_cobranza' => 50,
         ];

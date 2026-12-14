@@ -40,7 +40,7 @@ final class ServicioRepository
 
     public function findById(int $id, bool $withCuotas = false): ?Servicio
     {
-        $q = Servicio::query()->with('cliente:id,razon_social,cuit');
+        $q = Servicio::query()->with(['cliente:id,razon_social,cuit', 'componentes']);
         if ($withCuotas) {
             $q->with(['cuotas', 'ajustes']);
         }

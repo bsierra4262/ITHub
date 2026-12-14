@@ -10,6 +10,7 @@ use ITHub\Api\Controllers\AuditoriaController;
 use ITHub\Api\Controllers\AuthController;
 use ITHub\Api\Controllers\BackupController;
 use ITHub\Api\Controllers\ClientesController;
+use ITHub\Api\Controllers\CobranzaController;
 use ITHub\Api\Controllers\ConfigController;
 use ITHub\Api\Controllers\CronController;
 use ITHub\Api\Controllers\DashboardController;
@@ -17,9 +18,12 @@ use ITHub\Api\Controllers\ExportController;
 use ITHub\Api\Controllers\FacturaImportController;
 use ITHub\Api\Controllers\FacturasController;
 use ITHub\Api\Controllers\HealthController;
+use ITHub\Api\Controllers\McpController;
+use ITHub\Api\Controllers\OAuthController;
 use ITHub\Api\Controllers\ServiciosController;
 use ITHub\Api\Controllers\UsuariosController;
 use ITHub\Api\Middleware\JwtAuthMiddleware;
+use ITHub\Api\Middleware\McpAuthMiddleware;
 use ITHub\Api\Middleware\RateLimitMiddleware;
 use ITHub\Api\Middleware\RoleMiddleware;
 use Psr\Http\Message\ResponseInterface;
@@ -46,6 +50,31 @@ final class Routes
         $app->post('/cron/rolling-window', [CronController::class, 'rollingWindow']);
         $app->post('/cron/facturar-automatico', [CronController::class, 'facturarAutomatico']);
         $app->post('/cron/diario', [CronController::class, 'diario']);
+
+        // ============================================================
+        // CONECTOR MCP (Claude)
+        //   - /mcp: JSON-RPC, autenticado con el access token OAuth del conector
+        //   - /oauth/*: servidor de autorización (metadatos, registro, token)
+        //   Los metadatos también se sirven en /.well-known/... (WellKnownMiddleware)
+        // ============================================================
+        $app->post('/mcp', [McpController::class, 'handle'])
+            ->add(new RateLimitMiddleware('mcp'))
+            ->add(McpAuthMiddleware::class);
+        $app->map(['GET', 'DELETE'], '/mcp', [McpController::class, 'metodoNoPermitido'])
+            ->add(McpAuthMiddleware::class);
+
+        $app->group('/oauth', function (RouteCollectorProxy $g): void {
+            $g->get('/resource-metadata', [OAuthController::class, 'resourceMetadata']);
+            $g->get('/server-metadata', [OAuthController::class, 'serverMetadata']);
+            $g->post('/register', [OAuthController::class, 'register'])
+                ->add(new RateLimitMiddleware('oauth'));
+            $g->get('/authorize', [OAuthController::class, 'authorize'])
+                ->add(new RateLimitMiddleware('oauth'));
+            $g->post('/token', [OAuthController::class, 'token'])
+                ->add(new RateLimitMiddleware('oauth'));
+            $g->post('/revoke', [OAuthController::class, 'revoke'])
+                ->add(new RateLimitMiddleware('oauth'));
+        });
 
         // ============================================================
         // AUTH (rutas públicas con rate limit estricto)
@@ -95,6 +124,9 @@ final class Routes
 
             // ----- Facturas -----
             $g->get('/cuotas-facturables', [FacturasController::class, 'cuotasFacturables']);
+            // Próximas a facturar: cuotas pendientes con su modo de facturación y avisos efectivos
+            $g->get('/cuotas-proximas', [FacturasController::class, 'cuotasProximas']);
+            $g->get('/preferencias-facturacion', [FacturasController::class, 'preferenciasFacturacion']);
             $g->get('/facturas', [FacturasController::class, 'index']);
             $g->get('/facturas/{id:[0-9]+}', [FacturasController::class, 'show']);
             $g->get('/facturas/{id:[0-9]+}/historial', [FacturasController::class, 'historial']);
@@ -110,6 +142,34 @@ final class Routes
                 ->add(new RoleMiddleware(['admin', 'ventas']));
             $g->delete('/facturas/{id:[0-9]+}', [FacturasController::class, 'destroy'])
                 ->add(new RoleMiddleware(['admin']));
+
+            // ----- Conector MCP: consentimiento y conexiones (con sesión de la web) -----
+            $g->get('/oauth/solicitud', [OAuthController::class, 'solicitud']);
+            $g->post('/oauth/consentir', [OAuthController::class, 'consentir']);
+            $g->get('/oauth/conexiones', [OAuthController::class, 'conexiones']);
+            $g->delete('/oauth/conexiones/{id:[0-9]+}', [OAuthController::class, 'revocarConexion']);
+
+            // ----- Gestión de cobranza asistida (admin + cobranzas) -----
+            // Propuestas de Claude (conector MCP) o manuales; siempre las confirma una persona.
+            $g->group('/cobranza', function (RouteCollectorProxy $c): void {
+                $c->get('/pendientes', [CobranzaController::class, 'pendientes']);
+                $c->get('/facturas/{id:[0-9]+}', [CobranzaController::class, 'factura']);
+                $c->get('/movimientos', [CobranzaController::class, 'movimientos']);
+                $c->post('/propuestas', [CobranzaController::class, 'proponer']);
+                $c->post('/propuestas/{id:[0-9]+}/confirmar', [CobranzaController::class, 'confirmar']);
+                $c->post('/propuestas/{id:[0-9]+}/descartar', [CobranzaController::class, 'descartar']);
+
+                $c->get('/extractos', [CobranzaController::class, 'extractos']);
+                $c->post('/extractos', [CobranzaController::class, 'subirExtracto'])
+                    ->add(new RateLimitMiddleware('extractos'));
+                $c->post('/extractos/analizar', [CobranzaController::class, 'analizarExtracto']);
+                $c->get('/extractos/{id:[0-9]+}', [CobranzaController::class, 'extracto']);
+                $c->get('/extractos/{id:[0-9]+}/lineas', [CobranzaController::class, 'extractoLineas']);
+                $c->get('/extractos/{id:[0-9]+}/archivo', [CobranzaController::class, 'extractoArchivo']);
+                // Borrar un extracto elimina el archivo de respaldo: solo admin
+                $c->delete('/extractos/{id:[0-9]+}', [CobranzaController::class, 'eliminarExtracto'])
+                    ->add(new RoleMiddleware(['admin']));
+            })->add(new RoleMiddleware(['admin', 'cobranzas']));
 
             // ----- Export de facturas -----
             $g->get('/facturas/export', [ExportController::class, 'facturas']);
@@ -159,6 +219,9 @@ final class Routes
             $g->patch('/servicios/{id:[0-9]+}/cuotas/{cid:[0-9]+}/cancelar', [ServiciosController::class, 'cancelarCuota'])
                 ->add(new RoleMiddleware(['admin']));
             $g->post('/servicios/{id:[0-9]+}/cuotas/{cid:[0-9]+}/facturar', [ServiciosController::class, 'facturarCuota'])
+                ->add(new RoleMiddleware(['admin', 'ventas']));
+            // Override por cuota: facturación automática/manual y recordatorios al cliente
+            $g->patch('/servicios/{id:[0-9]+}/cuotas/{cid:[0-9]+}/preferencias', [ServiciosController::class, 'preferenciasCuota'])
                 ->add(new RoleMiddleware(['admin', 'ventas']));
 
             // Ajustes de tarifa

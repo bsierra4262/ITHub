@@ -10,6 +10,7 @@ use ITHub\Api\Models\FacturaVenta;
 use ITHub\Api\Models\NotificacionEnviada;
 use ITHub\Api\Models\Servicio;
 use ITHub\Api\Models\ServicioAjuste;
+use ITHub\Api\Helpers\EmailList;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 
@@ -29,6 +30,9 @@ final class NotificacionService
     /** @var array<string,mixed> */
     private readonly array $notifCfg;
 
+    /** @var array{facturacion_automatica: bool, recordatorios_clientes: bool}|null cache por corrida */
+    private ?array $globales = null;
+
     public function __construct(
         ContainerInterface $container,
         private readonly MailerService $mailer,
@@ -44,6 +48,7 @@ final class NotificacionService
      */
     public function dispatch(): array
     {
+        $this->globales = null; // releer la configuración en cada corrida
         $r = [
             'vencimientos_proximos' => 0,
             'vencidas' => 0,
@@ -94,7 +99,7 @@ final class NotificacionService
     private function notificarFacturasProximas(int $diasAntes, array &$resumen): int
     {
         $target = date('Y-m-d', strtotime("+{$diasAntes} days"));
-        $facturas = FacturaVenta::with('cliente')
+        $facturas = FacturaVenta::with(['cliente', 'servicioCuota.servicio'])
             ->where('check_cobranza', false)
             ->where('estado', '!=', FacturaVenta::ESTADO_ANULADA)
             ->whereDate('vencimiento', $target)
@@ -102,6 +107,9 @@ final class NotificacionService
 
         $count = 0;
         foreach ($facturas as $f) {
+            if (!$this->recordatoriosActivos($f)) {
+                continue;
+            }
             if ($this->yaEnviado($f->id, NotificacionEnviada::TIPO_VENCIMIENTO_PROXIMO, -$diasAntes)) {
                 continue;
             }
@@ -117,7 +125,7 @@ final class NotificacionService
     private function notificarFacturasVencidas(int $diasDespues, array &$resumen): int
     {
         $target = date('Y-m-d', strtotime("-{$diasDespues} days"));
-        $facturas = FacturaVenta::with('cliente')
+        $facturas = FacturaVenta::with(['cliente', 'servicioCuota.servicio'])
             ->where('check_cobranza', false)
             ->where('estado', '!=', FacturaVenta::ESTADO_ANULADA)
             ->whereDate('vencimiento', $target)
@@ -125,6 +133,9 @@ final class NotificacionService
 
         $count = 0;
         foreach ($facturas as $f) {
+            if (!$this->recordatoriosActivos($f)) {
+                continue;
+            }
             if ($this->yaEnviado($f->id, NotificacionEnviada::TIPO_VENCIDA, $diasDespues)) {
                 continue;
             }
@@ -135,6 +146,18 @@ final class NotificacionService
             }
         }
         return $count;
+    }
+
+    /**
+     * ¿Se le mandan recordatorios al cliente por esta factura? Preferencia
+     * efectiva cuota → servicio → global. Las facturas sin cuota (históricas)
+     * usan directamente la global.
+     */
+    private function recordatoriosActivos(FacturaVenta $f): bool
+    {
+        $this->globales ??= PreferenciasFacturacion::globales();
+        $cuota = $f->servicioCuota;
+        return PreferenciasFacturacion::recordatoriosClientes($cuota, $cuota?->servicio, $this->globales)['valor'];
     }
 
     private function notificarAjustesProximos(int $diasAntes, array &$resumen): int
@@ -177,11 +200,11 @@ final class NotificacionService
             return $this->registrarError('factura', $f->id, $tipo, $diasRef, [], 'Cliente no encontrado');
         }
 
-        $destinatarios = array_filter([
+        // Los campos de mail admiten varios destinatarios separados por ; o ,
+        $destinatarios = EmailList::validos([
             $cliente->mail_gestion_cobranza,
             $cliente->mail_envio_factura,
         ]);
-        $destinatarios = array_values(array_unique($destinatarios));
 
         if (count($destinatarios) === 0) {
             return $this->registrarError('factura', $f->id, $tipo, $diasRef, [], 'Cliente sin emails');

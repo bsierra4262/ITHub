@@ -21,9 +21,11 @@ use Psr\Log\LoggerInterface;
  *  - users                    (incluye password_hash: los logins viajan con los datos)
  *  - clientes
  *  - servicios
+ *  - servicio_componentes
  *  - servicio_cuotas
  *  - servicio_ajustes
  *  - facturas_venta
+ *  - factura_componentes
  *  - factura_archivos
  *  - notificaciones_enviadas  (se incluye para NO re-enviar mails tras restaurar)
  *
@@ -47,11 +49,16 @@ final class BackupService
         'users',
         'clientes',
         'servicios',
+        'servicio_componentes',
         'servicio_cuotas',
         'servicio_ajustes',
         'facturas_venta',
+        'factura_componentes',
         'factura_archivos',
         'notificaciones_enviadas',
+        'extractos',
+        'extracto_lineas',
+        'cobranza_propuestas',
     ];
 
     private const CHUNK_INSERT = 200;
@@ -164,6 +171,9 @@ final class BackupService
                 // Los usuarios se reemplazan: ninguna sesión previa debe sobrevivir
                 // (los IDs podrían coincidir y un refresh viejo seguiría siendo válido).
                 $conn->table('refresh_tokens')->delete();
+                // Tampoco las conexiones de Claude (conector MCP): hay que volver a autorizarlas.
+                $conn->table('oauth_codigos')->delete();
+                $conn->table('oauth_conexiones')->delete();
 
                 // Insertar en orden (padres primero), preservando IDs
                 foreach (self::TABLAS as $tabla) {

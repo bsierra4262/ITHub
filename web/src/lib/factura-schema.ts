@@ -18,8 +18,17 @@ const optionalEmail = (max: number) =>
     .string()
     .trim()
     .max(max, `Máximo ${max} caracteres`)
-    .email('Email inválido')
-    .or(z.literal(''))
+    // Admite varios destinatarios separados por ; o , (espejo de EmailList en el backend)
+    .refine(
+      (v) =>
+        v === '' ||
+        v
+          .split(/[;,]+/)
+          .map((p) => p.trim())
+          .filter(Boolean)
+          .every((p) => z.string().email().safeParse(p).success),
+      'Email inválido (si son varios, separalos con ;)',
+    )
     .nullish()
     .transform((v) => (v === '' || v === undefined ? null : v));
 
@@ -83,10 +92,10 @@ export const facturaSchema = z
       .transform((v) => (v === '' || v === undefined ? null : v)),
     alias: nullishString(30),
     direccion: nullishString(255),
-    mail_envio_factura: optionalEmail(150),
+    mail_envio_factura: optionalEmail(500),
     contacto_envio_factura: nullishString(150),
     telefono_contacto_proveedores: nullishString(50),
-    mail_gestion_cobranza: optionalEmail(150),
+    mail_gestion_cobranza: optionalEmail(500),
     contacto_gestion_cobranza: nullishString(150),
     telefono_contacto_cobranza: nullishString(50),
     observaciones: z

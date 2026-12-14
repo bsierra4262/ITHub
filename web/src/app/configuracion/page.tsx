@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { ConexionesClaude } from '@/components/cobranza/ConexionesClaude';
 import { useConfig } from '@/hooks/useConfig';
 import { useAuthStore } from '@/stores/auth';
 import { api, apiErrorMessage } from '@/lib/api';
@@ -76,6 +77,8 @@ export default function ConfiguracionPage() {
               </div>
             </Card>
           ))}
+
+          <ConexionesClaude />
 
           <CronManualCard />
 
@@ -151,7 +154,8 @@ function BackupCard() {
       </h3>
       <p className="mb-4 text-xs text-neutral-500">
         Exporta o restaura <strong>todos los datos de negocio</strong> (usuarios, clientes,
-        servicios, cuotas, ajustes, facturas, adjuntos y notificaciones) como un archivo JSON.
+        servicios, cuotas, ajustes, facturas, adjuntos, notificaciones, extractos y propuestas de
+        cobranza) como un archivo JSON. Al restaurar se cortan las conexiones de Claude.
         Sirve para mover datos entre este entorno y tu entorno local. No incluye la
         configuración de este panel (SMTP, Drive) ni la auditoría, que son propias de cada
         entorno.
@@ -499,10 +503,15 @@ function ConfigRow({
   );
 }
 
+/** Valores generales que cada servicio y cada cuota pueden pisar */
+const CLAVES_PREFERENCIAS = ['facturacion_automatica', 'recordatorios_clientes'];
+
 function agrupar(entries: ConfigEntry[]): Record<string, ConfigEntry[]> {
+  // El grupo de facturación / avisos va primero: es lo que más se toca
   const out: Record<string, ConfigEntry[]> = {};
+  if (entries.some((e) => CLAVES_PREFERENCIAS.includes(e.clave))) out.preferencias = [];
   for (const e of entries) {
-    const prefijo = e.clave.split('_')[0];
+    const prefijo = CLAVES_PREFERENCIAS.includes(e.clave) ? 'preferencias' : e.clave.split('_')[0];
     if (!out[prefijo]) out[prefijo] = [];
     out[prefijo].push(e);
   }
@@ -511,6 +520,8 @@ function agrupar(entries: ConfigEntry[]): Record<string, ConfigEntry[]> {
 
 function prettyGrupo(g: string): string {
   switch (g) {
+    case 'preferencias':
+      return 'Facturación automática y avisos (valores generales)';
     case 'smtp':
       return 'SMTP (envío de mails)';
     case 'notif':

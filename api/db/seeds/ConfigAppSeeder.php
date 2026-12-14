@@ -30,6 +30,10 @@ final class ConfigAppSeeder extends AbstractSeed
                 'descripcion' => 'Emails en copia para todas las notificaciones'],
             ['clave' => 'cron_hora_notif', 'valor' => '09:00', 'tipo' => 'string',
                 'descripcion' => 'Hora a la que corre el cron de vencimientos'],
+            ['clave' => 'facturacion_automatica', 'valor' => '1', 'tipo' => 'bool',
+                'descripcion' => 'Generar sola la factura provisoria cuando llega la fecha de la cuota. Se puede cambiar por servicio y por cuota.'],
+            ['clave' => 'recordatorios_clientes', 'valor' => '0', 'tipo' => 'bool',
+                'descripcion' => 'Enviar por mail a los clientes los recordatorios de pago (vencimiento próximo y factura vencida). Se puede cambiar por servicio y por cuota.'],
         ];
 
         // Idempotente: `clave` es PK, así que solo se insertan las que faltan.

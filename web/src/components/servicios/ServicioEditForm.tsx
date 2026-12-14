@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Save, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -9,6 +10,18 @@ import { Textarea } from '@/components/ui/textarea';
 import { Card } from '@/components/ui/card';
 import { TIPOS_FACTURA } from '@/lib/cliente-schema';
 import type { Servicio } from '@/types/servicio';
+import { ComponentesEditor } from '@/components/servicios/ComponentesEditor';
+import {
+  PreferenciasServicioFields,
+  type PreferenciasServicio,
+} from '@/components/servicios/PreferenciasServicioFields';
+import {
+  componentesToDrafts,
+  draftsToPayload,
+  validarDrafts,
+  type ComponenteDraft,
+  type ComponentePayload,
+} from '@/lib/componentes';
 
 /**
  * Subset de campos editables después de crear el servicio.
@@ -34,7 +47,15 @@ export interface ServicioEditValues {
 
 export interface ServicioEditFormProps {
   servicio: Servicio;
-  onSubmit: (data: ServicioEditValues) => Promise<void> | void;
+  /**
+   * `componentes` es la lista completa del desglose (los que no vengan se
+   * desactivan) o null si no se tocó / no aplica.
+   */
+  onSubmit: (
+    data: ServicioEditValues,
+    componentes: ComponentePayload[] | null,
+    preferencias: PreferenciasServicio,
+  ) => Promise<void> | void;
   onCancel: () => void;
 }
 
@@ -71,8 +92,32 @@ export function ServicioEditForm({ servicio, onSubmit, onCancel }: ServicioEditF
   const esMantenimiento = servicio.tipo === 'mantenimiento';
   const modo = servicio.modo_facturacion;
 
+  // Desglose en componentes. Solo se manda al backend si el usuario lo tocó.
+  const [componentes, setComponentes] = useState<ComponenteDraft[]>(() =>
+    componentesToDrafts(servicio.componentes),
+  );
+  const [componentesTocados, setComponentesTocados] = useState(false);
+  const [errorComponentes, setErrorComponentes] = useState<string | null>(null);
+  const conComponentes = esMantenimiento && componentes.length > 0;
+  const tieneFacturadas = (servicio.cuotas ?? []).some((c) => c.estado === 'facturada');
+  const conVariables = conComponentes && componentes.some((c) => c.tipo !== 'fijo');
+
+  // Facturación automática / recordatorios (null = sigue la configuración general)
+  const [preferencias, setPreferencias] = useState<PreferenciasServicio>({
+    facturacion_automatica: servicio.facturacion_automatica ?? null,
+    recordatorios_clientes: servicio.recordatorios_clientes ?? null,
+  });
+
+  const submit = handleSubmit((data) => {
+    if (!esMantenimiento || !componentesTocados) return onSubmit(data, null, preferencias);
+    const err = validarDrafts(componentes);
+    setErrorComponentes(err);
+    if (err) return;
+    return onSubmit(data, draftsToPayload(componentes), preferencias);
+  });
+
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+    <form onSubmit={submit} className="space-y-4">
       <Card className="border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
         Cliente, tipo y moneda no se pueden cambiar después de crear el servicio. Si el
         servicio tiene cuotas facturadas, tampoco se pueden modificar los campos que
@@ -99,7 +144,20 @@ export function ServicioEditForm({ servicio, onSubmit, onCancel }: ServicioEditF
                 : `Importe total proyecto (${servicio.moneda}, sin IVA)`
             }
           >
-            <Input type="number" step="0.01" min={0} {...register('importe_base')} />
+            <Input
+              type="number"
+              step="0.01"
+              min={0}
+              {...register('importe_base')}
+              readOnly={conComponentes}
+              tabIndex={conComponentes ? -1 : undefined}
+              className={conComponentes ? 'bg-neutral-50' : undefined}
+            />
+            {conComponentes && (
+              <p className="mt-1 text-xs text-neutral-500">
+                Con componentes, el importe es la suma de los fijos.
+              </p>
+            )}
           </Field>
 
           <Field label="IVA (%)">
@@ -167,13 +225,43 @@ export function ServicioEditForm({ servicio, onSubmit, onCancel }: ServicioEditF
         </Card>
       )}
 
+      {esMantenimiento && (
+        <Card className="p-5">
+          <h3 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">
+            Componentes
+          </h3>
+          <ComponentesEditor
+            value={componentes}
+            onChange={(next) => {
+              setComponentes(next);
+              setComponentesTocados(true);
+              setErrorComponentes(null);
+            }}
+            moneda={servicio.moneda}
+            sumaBloqueada={tieneFacturadas ? Number(servicio.importe_base) : undefined}
+            error={errorComponentes}
+          />
+        </Card>
+      )}
+
+      <Card className="p-5">
+        <h3 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">
+          Facturación automática y avisos
+        </h3>
+        <PreferenciasServicioFields
+          value={preferencias}
+          onChange={setPreferencias}
+          tieneVariables={conVariables}
+        />
+      </Card>
+
       <Card className="p-5">
         <h3 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">
           Template de factura
         </h3>
         <Field
           label="Detalle automático para cada cuota"
-          hint="Placeholders: {MES_NOMBRE}, {ANIO}, {NUMERO_MES}, {NUMERO_MES_DESDE_TARIFA}, y {INPUT:nombre:default} para inputs manuales al facturar."
+          hint="Placeholders: {MES_NOMBRE}, {ANIO}, {NUMERO_MES}, {MES_ANTERIOR}, {ANIO_MES_ANTERIOR} (mes vencido), {POS_EN_CICLO}, {TOTAL_CICLO}, {NUMERO_CUOTA}, {TOTAL_CUOTAS}, y {INPUT:nombre:default} para inputs manuales al facturar."
         >
           <Textarea
             rows={4}

@@ -12,7 +12,15 @@ import { Dialog, DialogFooter } from '@/components/ui/dialog';
 import { useServicioMutations } from '@/hooks/useServicios';
 import { useAuthStore } from '@/stores/auth';
 import { money, date } from '@/lib/format';
-import type { Servicio, ServicioAjuste, ServicioCuota } from '@/types/servicio';
+import { ComponentesEditor } from '@/components/servicios/ComponentesEditor';
+import {
+  componentesActivos,
+  draftsToPayload,
+  sumaFijosDrafts,
+  validarDrafts,
+  type ComponenteDraft,
+} from '@/lib/componentes';
+import type { Servicio, ServicioAjuste, ServicioComponente, ServicioCuota } from '@/types/servicio';
 
 export interface AjusteRowActionsProps {
   servicio: Servicio;
@@ -163,33 +171,107 @@ function CrearAjusteModal({
   const [observaciones, setObservaciones] = useState('');
   const [loading, setLoading] = useState(false);
 
+  // Servicios con componentes: el % (o monto) propone el importe nuevo de cada
+  // componente con precio; se puede corregir a mano, dar de baja o agregar uno.
+  const componentes = componentesActivos(servicio.componentes);
+  const conComponentes = componentes.length > 0;
+  const [manuales, setManuales] = useState<Record<number, string>>({});
+  const [bajas, setBajas] = useState<Record<number, boolean>>({});
+  const [altas, setAltas] = useState<ComponenteDraft[]>([]);
+
   const cuotasPendientes = cuotas.filter((c) => c.estado === 'pendiente');
   const importeActual = Number(servicio.importe_base);
   const valorNum = Number(valor) || 0;
-  const importeProyectado =
-    modo === 'monto' ? valorNum : importeActual * (1 + valorNum / 100);
-  const variacionPct =
-    modo === 'porcentaje' ? valorNum : ((valorNum - importeActual) / importeActual) * 100;
+  const factor =
+    modo === 'monto'
+      ? valorNum > 0 && importeActual > 0
+        ? valorNum / importeActual
+        : 1
+      : 1 + valorNum / 100;
+  const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+  /** Importe que sale de aplicar el porcentaje o monto general */
+  const sugerido = (c: ServicioComponente): number =>
+    c.tipo === 'variable_importe' ? 0 : round2(Number(c.importe) * factor);
+  /** Importe nuevo: el cargado a mano si lo hay, si no el sugerido */
+  const propuesto = (c: ServicioComponente): number => {
+    const manual = manuales[c.id];
+    if (c.tipo !== 'variable_importe' && manual !== undefined && manual !== '') return Number(manual) || 0;
+    return sugerido(c);
+  };
+  const totalComponentes = round2(
+    componentes
+      .filter((c) => c.tipo === 'fijo' && !bajas[c.id])
+      .reduce((s, c) => s + propuesto(c), 0) + sumaFijosDrafts(altas),
+  );
+  const hayCambiosManuales =
+    Object.values(manuales).some((v) => v !== '') ||
+    Object.values(bajas).some(Boolean) ||
+    altas.length > 0;
+
+  const importeProyectado = conComponentes
+    ? totalComponentes
+    : modo === 'monto'
+      ? valorNum
+      : importeActual * (1 + valorNum / 100);
+  const variacionPct = conComponentes
+    ? importeActual > 0
+      ? ((totalComponentes - importeActual) / importeActual) * 100
+      : 0
+    : modo === 'porcentaje'
+      ? valorNum
+      : ((valorNum - importeActual) / importeActual) * 100;
+  const mostrarProyeccion = (valor !== '' && !isNaN(Number(valor))) || (conComponentes && hayCambiosManuales);
 
   async function go() {
-    if (!valor || isNaN(Number(valor))) {
+    const valorValido = valor !== '' && !isNaN(Number(valor));
+    if (!valorValido && !(conComponentes && hayCambiosManuales)) {
       toast.error('Valor numérico requerido');
       return;
     }
-    if (modo === 'monto' && Number(valor) <= 0) {
+    if (valorValido && modo === 'monto' && Number(valor) <= 0) {
       toast.error('El monto debe ser mayor a 0');
       return;
+    }
+    if (conComponentes) {
+      // Las altas se suman a los componentes existentes: no hace falta que traigan un fijo
+      const errAltas = validarDrafts(altas, { exigirFijo: false });
+      if (errAltas) {
+        toast.error(errAltas);
+        return;
+      }
+      if (totalComponentes <= 0) {
+        toast.error('Tiene que quedar al menos un componente fijo con importe mayor a 0');
+        return;
+      }
     }
 
     setLoading(true);
     try {
       await crearAjuste(servicio.id, {
         tipo,
-        modo,
-        valor: Number(valor),
+        modo: valorValido ? modo : 'porcentaje',
+        valor: valorValido ? Number(valor) : 0,
         fecha_aplicacion: fechaAplicacion,
         cuota_desde_id: cuotaDesdeId ? Number(cuotaDesdeId) : null,
         observaciones: observaciones || null,
+        ...(conComponentes
+          ? {
+              componentes: [
+                ...componentes.map((c) =>
+                  bajas[c.id]
+                    ? { id: c.id, eliminar: true }
+                    : { id: c.id, importe_nuevo: propuesto(c) },
+                ),
+                ...draftsToPayload(altas).map((a) => ({
+                  nombre: a.nombre,
+                  tipo: a.tipo,
+                  unidad: a.unidad,
+                  detalle: a.detalle,
+                  importe_nuevo: a.importe,
+                })),
+              ],
+            }
+          : {}),
       });
       toast.success('Ajuste creado');
       onDone();
@@ -207,7 +289,7 @@ function CrearAjusteModal({
           <span className="text-neutral-500">Importe actual</span>
           <strong>{money(importeActual, servicio.moneda)}</strong>
         </div>
-        {valor && !isNaN(Number(valor)) && (
+        {mostrarProyeccion && (
           <>
             <div className="mt-1 flex items-center justify-between">
               <span className="text-neutral-500">Nuevo importe</span>
@@ -278,6 +360,64 @@ function CrearAjusteModal({
             placeholder={modo === 'monto' ? '0.00' : 'Ej: 15 o -5'}
           />
         </div>
+
+        {conComponentes && (
+          <div className="md:col-span-2 rounded-lg border border-neutral-200 p-3">
+            <Label className="mb-2 block text-xs uppercase tracking-wide text-neutral-500">
+              Importe nuevo por componente
+            </Label>
+            <div className="space-y-2">
+              {componentes.map((c) => (
+                <div key={c.id} className="grid grid-cols-12 items-center gap-2 text-sm">
+                  <div className="col-span-12 md:col-span-4">
+                    <span className={bajas[c.id] ? 'text-neutral-400 line-through' : 'text-neutral-900'}>
+                      {c.nombre}
+                    </span>
+                    <span className="ml-1 text-xs text-neutral-400">
+                      {c.tipo === 'variable_cantidad' ? `por ${c.unidad ?? 'unidad'}` : ''}
+                    </span>
+                  </div>
+                  <div className="col-span-5 text-right text-neutral-500 tabular-nums md:col-span-3">
+                    {c.tipo === 'variable_importe' ? 'importe libre' : money(c.importe, servicio.moneda)}
+                  </div>
+                  <div className="col-span-5 md:col-span-3">
+                    {c.tipo !== 'variable_importe' && (
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        disabled={!!bajas[c.id]}
+                        value={manuales[c.id] ?? ''}
+                        onChange={(e) => setManuales((prev) => ({ ...prev, [c.id]: e.target.value }))}
+                        placeholder={sugerido(c).toFixed(2)}
+                        aria-label={`Importe nuevo de ${c.nombre}`}
+                      />
+                    )}
+                  </div>
+                  <label className="col-span-2 flex items-center justify-end gap-1 text-xs text-neutral-500">
+                    <input
+                      type="checkbox"
+                      checked={!!bajas[c.id]}
+                      onChange={(e) => setBajas((prev) => ({ ...prev, [c.id]: e.target.checked }))}
+                    />
+                    Quitar
+                  </label>
+                </div>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-neutral-500">
+              Vacío = se aplica el porcentaje o monto general. Escribí un importe para corregir ese
+              componente a mano.
+            </p>
+
+            <div className="mt-3 border-t border-neutral-200 pt-3">
+              <Label className="mb-2 block text-xs uppercase tracking-wide text-neutral-500">
+                Agregar componentes con este ajuste
+              </Label>
+              <ComponentesEditor value={altas} onChange={setAltas} moneda={servicio.moneda} compacto />
+            </div>
+          </div>
+        )}
 
         <div className="md:col-span-2">
           <Label className="mb-1 block">Aplica desde la cuota (opcional)</Label>

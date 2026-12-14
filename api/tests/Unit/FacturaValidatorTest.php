@@ -413,8 +413,8 @@ final class FacturaValidatorTest extends TestCase
             'mail_gestion_cobranza' => 'tampoco@',
         ] + self::BASE);
 
-        self::assertSame('Email inválido', $details['mail_envio_factura']);
-        self::assertSame('Email inválido', $details['mail_gestion_cobranza']);
+        self::assertSame('Email inválido (si son varios, separalos con ;)', $details['mail_envio_factura']);
+        self::assertSame('Email inválido (si son varios, separalos con ;)', $details['mail_gestion_cobranza']);
     }
 
     public function testEmailsValidosPasan(): void
