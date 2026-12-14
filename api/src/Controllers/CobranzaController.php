@@ -166,6 +166,21 @@ final class CobranzaController
         return ResponseFactory::json($response, $extracto, 201);
     }
 
+    /** Propone banco, cuenta y período de un PDF antes de cargarlo. No guarda nada. */
+    public function analizarExtracto(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
+    {
+        $body = (array) $request->getParsedBody();
+        if (!is_array($body['lineas'] ?? null)) {
+            throw new ValidationException('Campo `lineas` inválido', ['lineas' => 'debe ser la lista de renglones del PDF']);
+        }
+
+        return ResponseFactory::json($response, $this->extractos->analizar(
+            $body['lineas'],
+            (string) ($body['nombre_archivo'] ?? ''),
+            isset($body['sha256']) ? strtolower((string) $body['sha256']) : null,
+        ));
+    }
+
     public function eliminarExtracto(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
         /** @var User $user */

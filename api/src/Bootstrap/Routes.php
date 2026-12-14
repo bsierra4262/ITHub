@@ -154,7 +154,8 @@ final class Routes
 
                 $c->get('/extractos', [CobranzaController::class, 'extractos']);
                 $c->post('/extractos', [CobranzaController::class, 'subirExtracto'])
-                    ->add(new RateLimitMiddleware('import'));
+                    ->add(new RateLimitMiddleware('extractos'));
+                $c->post('/extractos/analizar', [CobranzaController::class, 'analizarExtracto']);
                 $c->get('/extractos/{id:[0-9]+}', [CobranzaController::class, 'extracto']);
                 $c->get('/extractos/{id:[0-9]+}/lineas', [CobranzaController::class, 'extractoLineas']);
                 $c->get('/extractos/{id:[0-9]+}/archivo', [CobranzaController::class, 'extractoArchivo']);

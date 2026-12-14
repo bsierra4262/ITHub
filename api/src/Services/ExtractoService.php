@@ -57,6 +57,71 @@ final class ExtractoService
             ->get();
     }
 
+    /**
+     * Analiza los renglones de un PDF todavía sin cargar: propone banco, cuenta
+     * y período, cuenta los movimientos que se reconocen y avisa si el archivo
+     * ya está cargado. No guarda nada.
+     *
+     * @param array<int, mixed> $lineas renglones leídos en el navegador
+     * @return array<string, mixed>
+     */
+    public function analizar(array $lineas, string $nombreArchivo, ?string $sha256): array
+    {
+        $errores = [];
+        $paginas = 1;
+        foreach ($lineas as $l) {
+            if (is_array($l)) {
+                $paginas = max($paginas, (int) ($l['pagina'] ?? 1));
+            }
+        }
+        if ($paginas > self::MAX_PAGINAS) {
+            $errores['paginas'] = 'entre 1 y ' . self::MAX_PAGINAS;
+        }
+        $limpias = $this->normalizarLineas($lineas, min($paginas, self::MAX_PAGINAS), $errores);
+        if ($errores !== []) {
+            throw new ValidationException('No se pudo analizar el extracto', $errores);
+        }
+
+        $detectado = ExtractoDetector::detectar($limpias, self::nombreSeguro($nombreArchivo));
+        $referencia = new \DateTimeImmutable($detectado['periodo_hasta'] ?? 'today');
+        $interpretadas = ExtractoParser::interpretar($limpias, $referencia);
+
+        $conteo = ['movimientos' => 0, 'creditos' => 0, 'debitos' => 0, 'sin_tipo' => 0];
+        $fechas = [];
+        foreach ($interpretadas as $l) {
+            if (empty($l['es_movimiento'])) {
+                continue;
+            }
+            $conteo['movimientos']++;
+            match ($l['tipo']) {
+                ExtractoLinea::TIPO_CREDITO => $conteo['creditos']++,
+                ExtractoLinea::TIPO_DEBITO => $conteo['debitos']++,
+                default => $conteo['sin_tipo']++,
+            };
+            if ($l['fecha'] !== null) {
+                $fechas[] = $l['fecha'];
+            }
+        }
+
+        $duplicado = null;
+        if ($sha256 !== null && preg_match('/^[a-f0-9]{64}$/', $sha256) === 1) {
+            $previo = Extracto::query()->where('sha256', $sha256)->first();
+            if ($previo !== null) {
+                $duplicado = ['id' => $previo->id, 'banco' => $previo->banco];
+            }
+        }
+
+        return [
+            'banco' => $detectado['banco'],
+            'cuenta' => $detectado['cuenta'],
+            'periodo_desde' => $detectado['periodo_desde'] ?? ($fechas !== [] ? min($fechas) : null),
+            'periodo_hasta' => $detectado['periodo_hasta'] ?? ($fechas !== [] ? max($fechas) : null),
+            'periodo_declarado' => $detectado['periodo_desde'] !== null,
+            'paginas' => $paginas,
+            'renglones' => count($limpias),
+        ] + $conteo + ['duplicado' => $duplicado];
+    }
+
     public function buscar(int $id): Extracto
     {
         $extracto = Extracto::query()->with('subidoPor:id,nombre,apellido')->find($id);

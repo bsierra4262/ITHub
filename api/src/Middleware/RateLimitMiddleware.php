@@ -27,6 +27,7 @@ final class RateLimitMiddleware implements MiddlewareInterface
         'change_password' => 'change_password',
         'reset_password' => 'reset_password',
         'import' => 'import',
+        'extractos' => 'extractos',
         'general' => 'general_per_user',
         'oauth' => 'oauth_per_ip',
         'mcp' => 'mcp_per_user',
@@ -102,6 +103,7 @@ final class RateLimitMiddleware implements MiddlewareInterface
             'change_password' => ["chpwd:user:{$userId}"],
             'reset_password' => ["reset:user:{$userId}"],
             'import' => ["import:user:{$userId}"],
+            'extractos' => ["extractos:user:{$userId}"],
             'oauth' => ["oauth:ip:{$ip}"],
             'mcp' => [$userId !== 'anon' ? "mcp:user:{$userId}" : "mcp:ip:{$ip}"],
             default => [

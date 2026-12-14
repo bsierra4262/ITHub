@@ -124,6 +124,7 @@ return [
         'change_password' => [5, 900],
         'reset_password' => [10, 3600],
         'import' => [10, 3600],
+        'extractos' => [60, 3600],          // carga de extractos (varios bancos por tanda)
         'general_per_user' => [120, 60],
         'oauth_per_ip' => [30, 600],        // registro / token / authorize del conector
         'mcp_per_user' => [90, 60],         // llamadas de Claude al conector

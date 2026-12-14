@@ -89,7 +89,7 @@
 - **Siempre confirma una persona** (admin + cobranzas) en Facturas → Cobranza: lista de pendientes y, al elegir una, modo confirmación con la propuesta, su criterio y el extracto en la posición del pago. Puede confirmar, corregir (cambiar la disposición exige escribir el criterio) o descartar
 - **Criterio** = explicación de cada propuesta. No hay reglas guardadas por cliente
 - **Casos de pago**: un pago que cubre varias facturas, retenciones, pago parcial y varios pagos para una factura. `total_cobrado` = lo que entró al banco; `retenciones` aparte; saldo = total − cobrado − retenciones
-- **Extractos**: PDF con texto, se cargan en ITHub (el navegador lee los renglones con pdf.js). Si el extracto no está cargado, Claude puede dejar el renglón transcripto desde el chat
+- **Extractos**: PDF con texto, se cargan en ITHub de a varios (el navegador lee los renglones con pdf.js). Banco, cuenta y período se reconocen solos (`ExtractoDetector`) y se revisan antes de cargar; un archivo ya cargado o sin movimientos queda sin tildar. Si el extracto no está cargado, Claude puede dejar el renglón transcripto desde el chat
 - **Conector**: MCP remoto en `<APP_URL>/api/v1/mcp` con login OAuth propio (PKCE, redirect URIs solo de Claude). Lo autorizan los roles de `MCP_ROLES` (default admin). Se corta desde Configuración → Conexiones de Claude
 - **Facturación asistida**: vista de Próximas a facturar (`?modo=asistida`) para emitir a mano las cuotas manuales, todo en una pantalla. Es solo web: Claude únicamente consulta
 - Detalle de seguridad en `docs/seguridad.md` §21

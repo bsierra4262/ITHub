@@ -160,6 +160,7 @@ Roles: admin + cobranzas. Es la única vía por la que una propuesta se conviert
 | POST | `/cobranza/propuestas/{id}/descartar` | Descarta sin tocar la factura · body: `nota_revision` |
 | GET | `/cobranza/extractos` | Extractos cargados, con cantidad de movimientos y créditos |
 | POST | `/cobranza/extractos` | Carga un extracto (multipart): `archivo` (PDF), `banco`, `cuenta`, `periodo_desde`, `periodo_hasta`, `paginas`, `lineas` (JSON con `pagina`, `texto`, `x0`, `y0`, `x1`, `y1` de cada renglón) · 409 `EXTRACTO_DUPLICADO` |
+| POST | `/cobranza/extractos/analizar` | Reconoce un PDF antes de cargarlo, sin guardar nada · body: `lineas` (los mismos renglones que la carga), `nombre_archivo`, `sha256` → `banco`, `cuenta`, `periodo_desde`, `periodo_hasta`, `periodo_declarado`, `movimientos`, `creditos`, `debitos`, `sin_tipo`, `duplicado`. Lo no reconocido viene en `null` |
 | GET | `/cobranza/extractos/{id}` | Datos de un extracto |
 | GET | `/cobranza/extractos/{id}/lineas` | Renglones del extracto |
 | GET | `/cobranza/extractos/{id}/archivo` | El PDF (inline, sin caché) |

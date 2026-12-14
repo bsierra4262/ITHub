@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, apiErrorMessage } from '@/lib/api';
 import type { ApiSuccess } from '@/types/api';
 import type {
+  AnalisisExtracto,
   DatosPropuesta,
   Extracto,
   FacturaCobranza,
@@ -106,6 +107,20 @@ export async function buscarMovimientos(filtros: FiltrosMovimientos): Promise<{ 
   if (filtros.sin_imputar) qs.set('sin_imputar', '1');
   const res = await api.get<ApiSuccess<MovimientoExtracto[]>>(`/cobranza/movimientos?${qs.toString()}`);
   return { items: res.data.data, total: res.data.meta?.total ?? res.data.data.length };
+}
+
+/** Reconoce banco, cuenta y período de un PDF ya leído en el navegador. No guarda nada. */
+export async function analizarExtracto(
+  renglones: RenglonPdf[],
+  nombreArchivo: string,
+  sha256: string | null,
+): Promise<AnalisisExtracto> {
+  const res = await api.post<ApiSuccess<AnalisisExtracto>>(
+    '/cobranza/extractos/analizar',
+    { lineas: renglones, nombre_archivo: nombreArchivo, sha256 },
+    { timeout: 60_000 },
+  );
+  return res.data.data;
 }
 
 export interface DatosSubida {

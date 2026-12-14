@@ -440,6 +440,8 @@ Antes de pasar a producción:
 
 ### 21.3 Extractos bancarios
 
+- Carga de a varios: cada archivo se analiza y se sube por separado, con las mismas validaciones. Límite propio de 60 cargas por hora por usuario (`ratelimit.extractos`).
+- El banco, la cuenta y el período que propone el sistema (`ExtractoDetector`) son una sugerencia que quien carga revisa; de la cuenta solo se guarda el tipo y los últimos 4 dígitos.
 - Solo PDF: se validan los magic bytes (`%PDF-`) y el tipo detectado por `finfo`, además del tamaño máximo.
 - Se guardan en Google Drive (carpeta Extractos). El navegador nunca recibe links de Drive: el PDF se sirve por la API, autenticado, `Cache-Control: private, no-store`.
 - Guardado en disco (`storage/extractos/`) solo fuera de producción y solo si Drive no está configurado. En producción, sin Drive la carga se rechaza.

@@ -119,6 +119,36 @@ final class CobranzaServiceTest extends DatabaseTestCase
     // Extractos
     // ------------------------------------------------------------
 
+    public function testAnalizarProponeDatosSinGuardarNada(): void
+    {
+        $lineas = array_merge(
+            [['pagina' => 1, 'texto' => 'Banco Macro S.A.', 'x0' => 0.1, 'y0' => 0.01, 'x1' => 0.4, 'y1' => 0.02]],
+            self::renglones(),
+        );
+        $sha = hash('sha256', self::pdf());
+
+        $a = $this->extractos->analizar($lineas, 'resumen.pdf', $sha);
+
+        self::assertSame('Banco Macro', $a['banco']);
+        self::assertFalse($a['periodo_declarado']);
+        self::assertSame('2026-09-04', $a['periodo_desde'], 'sin período declarado sale de los movimientos');
+        self::assertSame(2, $a['creditos']);
+        self::assertSame($a['movimientos'], $a['creditos'] + $a['debitos'] + $a['sin_tipo']);
+        self::assertNull($a['duplicado']);
+        self::assertSame(0, Extracto::query()->count());
+        self::assertSame(0, ExtractoLinea::query()->count());
+
+        // Con el archivo ya cargado, lo avisa
+        $e = $this->subirExtracto();
+        $a = $this->extractos->analizar($lineas, 'resumen.pdf', $sha);
+        self::assertSame(['id' => $e->id, 'banco' => 'Banco Test'], $a['duplicado']);
+
+        // Un hash con formato inválido se ignora; un PDF sin texto se rechaza
+        self::assertNull($this->extractos->analizar($lineas, 'resumen.pdf', "x' OR 1=1")['duplicado']);
+        $this->expectException(\ITHub\Api\Exceptions\ValidationException::class);
+        $this->extractos->analizar([], 'vacio.pdf', null);
+    }
+
     public function testSubirExtractoGuardaRenglonesInterpretados(): void
     {
         $e = $this->subirExtracto();

@@ -119,6 +119,23 @@ export interface RenglonPdf {
   y1: number;
 }
 
+/** Lo que el servidor reconoce de un PDF antes de cargarlo. Lo no reconocido viene en null. */
+export interface AnalisisExtracto {
+  banco: string | null;
+  cuenta: string | null;
+  periodo_desde: string | null;
+  periodo_hasta: string | null;
+  /** true = el extracto dice su período; false = se dedujo de las fechas de los movimientos */
+  periodo_declarado: boolean;
+  paginas: number;
+  renglones: number;
+  movimientos: number;
+  creditos: number;
+  debitos: number;
+  sin_tipo: number;
+  duplicado: { id: number; banco: string } | null;
+}
+
 /** Cuerpo de confirmar / proponer. */
 export interface DatosPropuesta {
   disposicion: Disposicion;
