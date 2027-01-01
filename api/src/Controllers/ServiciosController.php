@@ -8,6 +8,7 @@ use Illuminate\Database\Capsule\Manager as Capsule;
 use ITHub\Api\Exceptions\NotFoundException;
 use ITHub\Api\Models\User;
 use ITHub\Api\Repositories\ServicioRepository;
+use ITHub\Api\Services\CrmClient;
 use ITHub\Api\Services\ServicioAjusteService;
 use ITHub\Api\Services\ServicioCuotaService;
 use ITHub\Api\Services\ServicioService;
@@ -53,6 +54,9 @@ final class ServiciosController
         $servicio = $this->repo->findById((int) $args['id'], withCuotas: true);
         if ($servicio === null) {
             throw new NotFoundException('Servicio no encontrado');
+        }
+        if ($servicio->crm_negocio_id !== null) {
+            $servicio->setAttribute('crm_url', $this->container->get(CrmClient::class)->urlNegocio($servicio->crm_negocio_id));
         }
         return ResponseFactory::json($response, $servicio);
     }

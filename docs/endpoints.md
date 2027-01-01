@@ -89,6 +89,16 @@ CRUD y acciones de estado.
 | PATCH | `/servicios/{id}/cancelar` | admin, ventas | Cancela servicio (cuotas pendientes → `cancelada`) |
 | POST | `/servicios/{id}/extender` | admin, ventas | Extiende `fecha_fin` y genera cuotas nuevas |
 
+### Negocios ganados en el CRM (`/crm`, admin + ventas)
+
+El negocio nace y se gana en el CRM; acá se le cargan las cuotas. La API consulta al CRM con un pedido
+firmado (`Services\CrmClient`, `CRM_API_KEY` y `CRM_API_SECRET`); no guarda copias. Sin esas variables
+la integración queda apagada.
+
+- `GET /crm/negocios-pendientes` — ganados en el CRM que no tienen servicio. `meta.habilitado` dice si está configurado. `502 CRM_NO_DISPONIBLE` si el CRM no contesta.
+- `POST /crm/negocios/{id}/cliente` — el cliente con el CUIT de la empresa; lo crea si no existe.
+- `POST /servicios` acepta `crm_negocio_id`: tiene que seguir ganado en el CRM y no estar ya cargado.
+
 ### Cuotas (`/servicios/{id}/cuotas/{cid}`)
 
 | Método | Path | Roles | Descripción |

@@ -38,7 +38,8 @@ final class ServicioService
 
     public function __construct(
         private readonly ServicioRepository $repo,
-        private readonly AuditoriaService $audit
+        private readonly AuditoriaService $audit,
+        private readonly CrmClient $crm
     ) {
     }
 
@@ -63,11 +64,17 @@ final class ServicioService
             throw new ValidationException('Cliente inactivo', ['cliente_id' => 'inactivo']);
         }
 
+        $servicioData['crm_negocio_id'] = $this->validarNegocioCrm($data['crm_negocio_id'] ?? null);
         $servicioData['created_by'] = $user->id;
         $servicioData['updated_by'] = $user->id;
         $servicioData['estado'] = Servicio::ESTADO_ACTIVO;
 
         return Capsule::connection()->transaction(function () use ($servicioData, $proyectoCuotas, $componentes, $user, $request) {
+            if ($servicioData['crm_negocio_id'] !== null) {
+                // Un servicio archivado de ese negocio lo suelta: el vínculo es del nuevo.
+                Servicio::onlyTrashed()->where('crm_negocio_id', $servicioData['crm_negocio_id'])
+                    ->update(['crm_negocio_id' => null]);
+            }
             $servicio = Servicio::create($servicioData);
 
             foreach ($componentes as $c) {
@@ -98,6 +105,7 @@ final class ServicioService
                     'tipo' => $servicio->tipo,
                     'nombre' => $servicio->nombre,
                     'cliente_id' => $servicio->cliente_id,
+                    'crm_negocio_id' => $servicio->crm_negocio_id,
                     'cuotas_generadas' => count($cuotas),
                     'componentes' => count($componentes),
                 ],
@@ -106,6 +114,32 @@ final class ServicioService
 
             return $servicio->fresh(['cliente', 'cuotas', 'componentes']);
         });
+    }
+
+    /**
+     * Negocio del CRM del que sale el servicio (opcional). Tiene que seguir
+     * ganado allá y no estar ya cargado: se factura una sola vez.
+     */
+    private function validarNegocioCrm(mixed $id): ?int
+    {
+        if ($id === null || $id === '') {
+            return null;
+        }
+        if (!is_numeric($id) || (int) $id <= 0) {
+            throw new ValidationException('Negocio del CRM inválido', ['crm_negocio_id' => 'inválido']);
+        }
+        $id = (int) $id;
+        $existente = Servicio::where('crm_negocio_id', $id)->first();
+        if ($existente !== null) {
+            throw new ValidationException(
+                "Ese negocio del CRM ya está cargado: {$existente->nombre}",
+                ['crm_negocio_id' => 'ya cargado']
+            );
+        }
+        if ($this->crm->negocioGanado($id) === null) {
+            throw new ValidationException('Ese negocio ya no está ganado en el CRM', ['crm_negocio_id' => 'no está ganado']);
+        }
+        return $id;
     }
 
     /**

@@ -36,11 +36,13 @@ export interface ServicioFormProps {
   ) => Promise<void> | void;
   onCancel: () => void;
   defaultClienteId?: number;
+  /** Valores iniciales (ej: los de un negocio ganado en el CRM) */
+  defaults?: Partial<ServicioCreateData>;
   /** Si se pasa, lo tipeado se guarda como borrador en sessionStorage (ver useFormDraft) */
   draftKey?: string;
 }
 
-export function ServicioForm({ onSubmit, onCancel, defaultClienteId, draftKey }: ServicioFormProps) {
+export function ServicioForm({ onSubmit, onCancel, defaultClienteId, defaults, draftKey }: ServicioFormProps) {
   const { data: clientes, loading: loadingClientes } = useClientesActivos();
 
   const form = useForm<ServicioCreateData>({
@@ -55,6 +57,7 @@ export function ServicioForm({ onSubmit, onCancel, defaultClienteId, draftKey }:
       modo_facturacion: 'mes_calendario',
       dia_facturacion: 1,
       cuotas: [],
+      ...defaults,
     },
   });
   const {
@@ -63,10 +66,17 @@ export function ServicioForm({ onSubmit, onCancel, defaultClienteId, draftKey }:
     handleSubmit,
     watch,
     setValue,
+    getValues,
     formState: { errors, isSubmitting },
   } = form;
 
   useFormDraft(draftKey, form);
+
+  // Las opciones de cliente llegan después que el valor inicial: sin esto el
+  // desplegable queda en "Seleccionar" aunque el formulario ya tenga cliente.
+  useEffect(() => {
+    if (clientes.length > 0) setValue('cliente_id', getValues('cliente_id'));
+  }, [clientes, setValue, getValues]);
 
   const tipo = watch('tipo');
   const modo = watch('modo_facturacion');

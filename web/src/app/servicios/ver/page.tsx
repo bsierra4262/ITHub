@@ -3,7 +3,7 @@
 import { Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Infinity as InfinityIcon, Calendar, RefreshCw } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Infinity as InfinityIcon, Calendar, RefreshCw } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -82,6 +82,17 @@ function ServicioVerInner() {
                   >
                     {servicio.cliente.razon_social}
                   </Link>
+                )}
+                {servicio.crm_url && (
+                  <a
+                    href={servicio.crm_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-primary hover:underline"
+                  >
+                    Ver en el CRM
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
                 )}
               </div>
             </div>

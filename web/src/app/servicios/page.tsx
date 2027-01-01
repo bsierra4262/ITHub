@@ -18,6 +18,7 @@ import {
   contarFiltrosActivos,
 } from '@/components/ui/filtros';
 import { EstadoBadge } from '@/components/servicios/EstadoBadge';
+import { NegociosGanadosCrm } from '@/components/servicios/NegociosGanadosCrm';
 import { TipoBadge } from '@/components/servicios/TipoBadge';
 import { useServicios, type ServiciosFilters } from '@/hooks/useServicios';
 import { useClientesTodos } from '@/hooks/useClientes';
@@ -74,6 +75,8 @@ export default function ServiciosPage() {
           </Link>
         </div>
       )}
+
+      <NegociosGanadosCrm activo={puedeCrear} />
 
       {/* Filtros */}
       <Card className="mb-4 p-4">

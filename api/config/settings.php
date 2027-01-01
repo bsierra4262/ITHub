@@ -186,6 +186,15 @@ return [
         ),
     ],
 
+    // CRM: negocios ganados para facturar (ver Services\CrmClient). La clave y el
+    // secreto se generan en el CRM → API, permiso "Negocios ganados (Facturación)".
+    // Vacíos = integración apagada.
+    'crm' => [
+        'url' => rtrim((string) env_get('CRM_URL', 'https://intellihelp.tech/crm'), '/'),
+        'api_key' => env_get('CRM_API_KEY', ''),
+        'api_secret' => env_get('CRM_API_SECRET', ''),
+    ],
+
     'smtp' => [
         'host' => env_get('SMTP_HOST', ''),
         'port' => env_get('SMTP_PORT', 587, 'int'),

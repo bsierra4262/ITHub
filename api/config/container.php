@@ -21,6 +21,8 @@ use ITHub\Api\Services\DashboardService;
 use ITHub\Api\Services\FacturaImportService;
 use ITHub\Api\Services\GoogleIdTokenVerifier;
 use ITHub\Api\Services\FacturaService;
+use ITHub\Api\Services\CrmClient;
+use ITHub\Api\Services\CrmNegociosService;
 use ITHub\Api\Services\ItHubOidcClient;
 use ITHub\Api\Services\JwtService;
 use ITHub\Api\Services\ServicioAjusteService;
@@ -210,7 +212,13 @@ return [
     ServicioRepository::class => fn () => new ServicioRepository(),
     ServicioService::class => fn (ContainerInterface $c) => new ServicioService(
         $c->get(ServicioRepository::class),
-        $c->get(AuditoriaService::class)
+        $c->get(AuditoriaService::class),
+        $c->get(CrmClient::class)
+    ),
+    CrmClient::class => fn (ContainerInterface $c) => new CrmClient((array) ($c->get('settings')['crm'] ?? [])),
+    CrmNegociosService::class => fn (ContainerInterface $c) => new CrmNegociosService(
+        $c->get(CrmClient::class),
+        $c->get(ClienteService::class)
     ),
     ServicioCuotaService::class => fn (ContainerInterface $c) => new ServicioCuotaService(
         $c->get(FacturaService::class),
