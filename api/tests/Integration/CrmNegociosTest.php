@@ -22,6 +22,7 @@ final class CrmDePrueba extends CrmClient
     /** @var array<int,array<string,mixed>> */
     public array $ganados = [];
     public int $status = 200;
+    public string $error = 'firma_invalida';
     /** @var array{0:string,1:list<string>}|null */
     public ?array $ultimo = null;
 
@@ -29,7 +30,7 @@ final class CrmDePrueba extends CrmClient
     {
         $this->ultimo = [$url, $cabeceras];
         if ($this->status !== 200) {
-            return [$this->status, ['ok' => false, 'error' => 'firma_invalida']];
+            return [$this->status, ['ok' => false, 'error' => $this->error]];
         }
         if (preg_match('/\?id=(\d+)$/', $url, $m)) {
             return isset($this->ganados[(int) $m[1]])
@@ -179,6 +180,14 @@ final class CrmNegociosTest extends DatabaseTestCase
             self::assertSame(502, $e->getStatusCode());
             self::assertSame('CRM_NO_DISPONIBLE', $e->getErrorCode());
         }
+    }
+
+    public function testConElModuloNegociosApagadoNoHayPendientes(): void
+    {
+        $this->crm->status = 503;
+        $this->crm->error = 'modulo_apagado';
+        self::assertSame([], $this->negocios->pendientes());
+        self::assertNull($this->crm->negocioGanado(7));
     }
 
     public function testSinClaveQuedaApagado(): void
