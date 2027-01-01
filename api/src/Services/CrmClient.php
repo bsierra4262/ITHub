@@ -97,6 +97,11 @@ class CrmClient
      */
     private function lista(int $status, array $r): array
     {
+        // El módulo Negocios se prende y apaga desde los ajustes del CRM: apagado
+        // no es una falla, es que no hay negocios para mostrar.
+        if ($status === 503 && ($r['error'] ?? '') === 'modulo_apagado') {
+            return [];
+        }
         if ($status !== 200 || ($r['ok'] ?? false) !== true || !is_array($r['negocios'] ?? null)) {
             throw new AppException(
                 'No se pudo consultar el CRM. Probá de nuevo en unos minutos.',
