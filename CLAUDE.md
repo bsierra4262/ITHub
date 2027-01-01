@@ -81,6 +81,12 @@
 - **Próximas a facturar** (`/facturas/proximas`): cuotas pendientes de servicios activos; ahí se pisa la preferencia de una cuota puntual y se factura a mano (admin + ventas)
 - **Mails de cliente / factura** (`mail_envio_factura`, `mail_gestion_cobranza`): lista de direcciones separadas por `;` (hasta 500), validada con `Helpers\EmailList`
 
+### Negocios ganados del CRM
+- **El negocio nace en el CRM y es el hilo de todas las apps.** `servicios.crm_negocio_id` lo vincula (NULL = a mano o histórico; único). Lo que se asocie a un negocio desde otras apps (pólizas, compras) usa ese id
+- **Facturación pregunta, no copia**: `Services\CrmClient` consulta al CRM con pedidos firmados. "Pendiente" = ganado allá menos lo cargado acá
+- El cliente se reconoce por CUIT (el CRM lo exige para ganar). Siempre completa una persona (admin + ventas): nada se carga ni se factura solo
+- Borrar un servicio deja el negocio otra vez pendiente
+
 ### Cobranza asistida y conector de Claude (MCP)
 - `extractos`, `extracto_lineas`: extractos bancarios en PDF (archivo en Drive, carpeta Extractos) con cada renglón y su posición en la página
 - `cobranza_propuestas`: lo que Claude o una persona proponen para una factura (`pago_verificado` / `sigue_impago` / `con_error`) con su criterio

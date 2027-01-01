@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 /**
  * @property int $id
  * @property int $cliente_id
+ * @property int|null $crm_negocio_id         negocio ganado del CRM del que salió (null = a mano)
  * @property string $tipo                     proyecto | mantenimiento
  * @property string $nombre
  * @property string|null $descripcion
@@ -59,6 +60,7 @@ final class Servicio extends Model
 
     protected $fillable = [
         'cliente_id',
+        'crm_negocio_id',
         'tipo',
         'nombre',
         'descripcion',
@@ -85,6 +87,7 @@ final class Servicio extends Model
 
     protected $casts = [
         'cliente_id' => 'integer',
+        'crm_negocio_id' => 'integer',
         'importe_base' => 'decimal:2',
         'iva_porcentaje' => 'decimal:2',
         'fecha_inicio' => 'date',

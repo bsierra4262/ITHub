@@ -229,6 +229,7 @@ Acuerdo comercial con un cliente. Dos tipos: `proyecto` o `mantenimiento`.
 |---|---|---|---|---|
 | `id` | `bigint unsigned` | NO | auto | PK |
 | `cliente_id` | `bigint unsigned` | NO | | FK → `clientes.id` RESTRICT |
+| `crm_negocio_id` | `bigint unsigned` | SÍ | `NULL` | negocio ganado del CRM del que salió; único; `NULL` = a mano (mig. 20261231000001) |
 | `tipo` | `enum(proyecto, mantenimiento)` | NO | | idx |
 | `nombre` | `varchar(200)` | NO | | |
 | `descripcion` | `longtext` | SÍ | | |

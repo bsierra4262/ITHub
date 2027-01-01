@@ -10,6 +10,7 @@ use ITHub\Api\Controllers\AuditoriaController;
 use ITHub\Api\Controllers\AuthController;
 use ITHub\Api\Controllers\BackupController;
 use ITHub\Api\Controllers\ClientesController;
+use ITHub\Api\Controllers\CrmController;
 use ITHub\Api\Controllers\CobranzaController;
 use ITHub\Api\Controllers\ConfigController;
 use ITHub\Api\Controllers\CronController;
@@ -190,6 +191,12 @@ final class Routes
                 ->add(new RoleMiddleware(['admin', 'ventas']));
             $g->delete('/facturas/{id:[0-9]+}/archivos/{archivoId:[0-9]+}', [ArchivosController::class, 'destroy'])
                 ->add(new RoleMiddleware(['admin']));
+
+            // ----- Negocios ganados en el CRM, pendientes de cargar -----
+            $g->get('/crm/negocios-pendientes', [CrmController::class, 'pendientes'])
+                ->add(new RoleMiddleware(['admin', 'ventas']));
+            $g->post('/crm/negocios/{id:[0-9]+}/cliente', [CrmController::class, 'prepararCliente'])
+                ->add(new RoleMiddleware(['admin', 'ventas']));
 
             // ----- Servicios -----
             $g->get('/servicios', [ServiciosController::class, 'index']);

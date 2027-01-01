@@ -1,24 +1,46 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiErrorMessage } from '@/lib/api';
 import { AppShell } from '@/components/layout/AppShell';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { ServicioForm } from '@/components/servicios/ServicioForm';
 import { useServicioMutations } from '@/hooks/useServicios';
+import { useCrmNegocios } from '@/hooks/useCrmNegocios';
+import { money } from '@/lib/format';
 import { clearFormDraft } from '@/hooks/useFormDraft';
 import { useAuthStore } from '@/stores/auth';
 import type { ServicioCreateData } from '@/lib/servicio-schema';
 import type { ComponentePayload } from '@/lib/componentes';
 import type { PreferenciasServicio } from '@/components/servicios/PreferenciasServicioFields';
 
-const DRAFT_KEY = 'servicio-nuevo';
-
 export default function NuevoServicioPage() {
+  return (
+    <Suspense
+      fallback={
+        <AppShell title="Nuevo servicio">
+          <Card className="p-8 text-center text-neutral-500">Cargando…</Card>
+        </AppShell>
+      }
+    >
+      <NuevoServicioInner />
+    </Suspense>
+  );
+}
+
+function NuevoServicioInner() {
   const router = useRouter();
+  // ?crm=ID: viene de un negocio ganado en el CRM (ver NegociosGanadosCrm)
+  const crmId = Number(useSearchParams()?.get('crm') ?? 0) || null;
+  const crm = useCrmNegocios(crmId !== null);
+  const negocio = crmId !== null ? (crm.data.find((n) => n.id === crmId) ?? null) : null;
+  // Un borrador por negocio: no se mezcla con el de un alta a mano
+  const DRAFT_KEY = crmId !== null ? `servicio-nuevo-crm-${crmId}` : 'servicio-nuevo';
   const { create } = useServicioMutations();
   const user = useAuthStore((s) => s.user);
 
@@ -43,6 +65,7 @@ export default function NuevoServicioPage() {
       const payload: Record<string, unknown> = {
         tipo: data.tipo,
         cliente_id: data.cliente_id,
+        crm_negocio_id: negocio?.id ?? null,
         nombre: data.nombre,
         descripcion: data.descripcion,
         moneda: data.moneda,
@@ -94,7 +117,57 @@ export default function NuevoServicioPage() {
         </Link>
       </div>
 
-      <ServicioForm onSubmit={onSubmit} onCancel={onCancel} draftKey={DRAFT_KEY} />
+      {crmId !== null && !negocio ? (
+        <Card className="p-8 text-center text-neutral-500">
+          {crm.loading
+            ? 'Trayendo el negocio del CRM…'
+            : (crm.error ?? 'Ese negocio ya está cargado o dejó de estar ganado en el CRM.')}
+        </Card>
+      ) : (
+        <>
+          {negocio && (
+            <Card className="mb-4 p-4 text-sm">
+              <p>
+                Del CRM:{' '}
+                <a href={negocio.crm_url} target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline">
+                  {negocio.nombre}
+                </a>{' '}
+                de {negocio.empresa?.nombre}, por{' '}
+                {negocio.moneda === 'USD' && 'USD '}
+                {money(negocio.importe, negocio.moneda)}.
+              </p>
+              <p className="mt-1 text-neutral-500">
+                Ese importe es el total del negocio. Si es un mantenimiento, poné el importe de cada cuota.
+              </p>
+            </Card>
+          )}
+          <ServicioForm
+            onSubmit={onSubmit}
+            onCancel={onCancel}
+            draftKey={DRAFT_KEY}
+            defaults={
+              negocio
+                ? {
+                    tipo: 'proyecto',
+                    cliente_id: negocio.cliente?.id ?? 0,
+                    nombre: negocio.nombre,
+                    descripcion: negocio.descripcion,
+                    moneda: negocio.moneda,
+                    // Va desde el arranque: si la agrega el formulario, le da foco y baja la pantalla
+                    cuotas: [
+                      {
+                        porcentaje: 100,
+                        fecha_prevista: new Date().toISOString().slice(0, 10),
+                        etiqueta: 'Único pago',
+                      },
+                    ],
+                    ...(Number(negocio.importe) > 0 ? { importe_base: Number(negocio.importe) } : {}),
+                  }
+                : undefined
+            }
+          />
+        </>
+      )}
     </AppShell>
   );
 }

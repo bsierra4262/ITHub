@@ -91,6 +91,7 @@ final class TestSchema
         $schema->create('servicios', function (Blueprint $t): void {
             $t->bigIncrements('id');
             $t->unsignedBigInteger('cliente_id');
+            $t->unsignedBigInteger('crm_negocio_id')->nullable()->unique('uq_servicios_crm_negocio');
             $t->string('tipo', 20);
             $t->string('nombre', 200);
             $t->text('descripcion')->nullable();

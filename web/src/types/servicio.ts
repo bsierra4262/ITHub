@@ -42,6 +42,10 @@ export interface Servicio {
   id: number;
   cliente_id: number;
   cliente?: ClienteResumen;
+  /** Negocio ganado del CRM del que salió; null = cargado a mano */
+  crm_negocio_id?: number | null;
+  /** Ficha en el CRM (solo en el detalle) */
+  crm_url?: string;
   tipo: TipoServicio;
   nombre: string;
   descripcion: string | null;
